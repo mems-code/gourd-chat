@@ -10,20 +10,17 @@
 
 注意：iOS 图标不能有透明通道，生成 iOS 图标时加 `--ios-color "#背景色"`。
 
-## 当前文件（2026-12-23 由 logo1.png 修复毛边，画风不变）
+## 当前文件（2026-12-23：图形布局取 logo.jpg，配色和元素取 logo1）
 
 | 文件 | 说明 |
 |---|---|
-| `logo1.png` | 原图，当前 logo 的唯一来源（`logo1.jpg` 内容与它相同） |
 | `emblem.png` | 圆形徽标，2048×2048，透明背景 |
 | `app-icon.png` | 1024×1024 透明画布，徽标 820×820 居中，用于 `pnpm tauri icon` |
-| `logo-full.png` | 徽标 + "葫芦娃 GOURD"，3678×1966，透明背景。"葫芦娃"有商标风险，正式使用前不要放进产品 |
-| `clean.py` | 修复脚本：放大 4 倍，把每种颜色的锯齿边界修成平滑曲线，色块内部的颜色和渐变取自原图 |
-| `logo.jpg` | 最早的参考图 |
+| `logo-full.png` | 徽标 + "葫芦娃 GOURD"，3678×1966，透明背景。文字取自 logo1 修边后的版本。"葫芦娃"有商标风险，正式使用前不要放进产品 |
+| `hybrid.py` | 徽标生成脚本：以 logo.jpg 的图形为底，红和奶白换成 logo1 的纯色并去掉纸纹，绿色保留明暗、色相换成 logo1 的绿，底部小山改为红色土丘，大葫芦加 3 条奶白条纹，最后平滑边界 |
+| `clean.py` | logo1 修边脚本，文字部分用它处理（`clean.py logo1.png out.png 2.5 2`） |
+| `logo.jpg`、`logo1.png` | 两张原图。`logo1.jpg` 与 `logo1.png` 内容相同 |
 
-重新生成：
-1. `python -I clean.py logo1.png out.png 6 3` 处理徽标（边界平滑 sigma 6）；文字区域用 `2.5 2` 再跑一次，保持笔画锐利。
-2. 按徽标外接正方形裁出 `emblem.png`，缩放到 820 放进 1024 画布得到 `app-icon.png`。
-3. `pnpm tauri icon design/logo/app-icon.png --ios-color "#F2EFE1"`。
+重新生成：`python -I hybrid.py logo.jpg emblem.png`，再按上面的尺寸生成 `app-icon.png`，最后执行 `pnpm tauri icon design/logo/app-icon.png --ios-color "#F2EFE1"`。依赖 Pillow、numpy、scipy。
 
-依赖：Pillow、numpy、scipy。之前手工重绘的矢量版画风偏卡通，已删除，需要时可从 git 历史（提交 8309ea8）找回。
+脚本里写死了两个位置参数，换原图时要重新测量：徽标圆心和半径（`CX, CY, R`），大葫芦两个颈部的高度（`n1, n2`，4 倍坐标）。
