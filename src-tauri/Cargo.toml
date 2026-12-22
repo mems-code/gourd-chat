@@ -22,6 +22,17 @@ tauri = { version = "2", features = [] }
 tauri-plugin-opener = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+tokio = { version = "1.55.0", features = ["sync", "time", "macros", "rt"] }
+reqwest = { version = "0.13.5", default-features = false, features = ["json", "rustls", "query", "charset", "http2"] }
+thiserror = "2.0.21"
+url = "2.5.9"
+base64 = "0.23.1"
+rsa = "0.10.0"
+aes-gcm = { version = "0.11.1", features = ["getrandom"] }
+rand = "0.10.5"
+tauri-plugin-store = "2.5.1"
+keyring-core = "1.1"
+sha2 = "0.11"
 
 
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration
@@ -31,3 +42,15 @@ lto = true
 opt-level = 3
 panic = "abort"
 strip = true
+
+[target."cfg(windows)".dependencies]
+windows-native-keyring-store = "1.1"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+apple-native-keyring-store = { version = "1.0", features = ["keychain"] }
+
+[dev-dependencies]
+hmac = "0.13"
+sha1 = "0.11"
+tauri = { version = "2", features = ["test"] }
+tokio = { version = "1.55.0", features = ["rt-multi-thread", "macros"] }

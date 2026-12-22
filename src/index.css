@@ -1,0 +1,65 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-destructive: var(--destructive);
+  --color-card: var(--card);
+  --radius-md: 0.5rem;
+  --radius-lg: 0.75rem;
+}
+
+:root {
+  --background: oklch(0.985 0.004 95);
+  --foreground: oklch(0.22 0.01 95);
+  --card: oklch(1 0 0);
+  --muted: oklch(0.955 0.006 95);
+  --muted-foreground: oklch(0.52 0.012 95);
+  /* 葫芦绿 */
+  --primary: oklch(0.52 0.12 150);
+  --primary-foreground: oklch(0.99 0 0);
+  --border: oklch(0.9 0.006 95);
+  --input: oklch(0.88 0.006 95);
+  --ring: oklch(0.6 0.12 150);
+  --destructive: oklch(0.58 0.2 27);
+}
+
+.dark {
+  --background: oklch(0.18 0.006 95);
+  --foreground: oklch(0.95 0.004 95);
+  --card: oklch(0.22 0.006 95);
+  --muted: oklch(0.26 0.006 95);
+  --muted-foreground: oklch(0.7 0.01 95);
+  --primary: oklch(0.68 0.13 150);
+  --primary-foreground: oklch(0.16 0.01 150);
+  --border: oklch(0.32 0.006 95);
+  --input: oklch(0.36 0.006 95);
+  --ring: oklch(0.68 0.13 150);
+  --destructive: oklch(0.66 0.19 27);
+}
+
+@layer base {
+  * {
+    border-color: var(--color-border);
+  }
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+  body {
+    background: var(--color-background);
+    color: var(--color-foreground);
+    font-family: system-ui, "PingFang SC", "Microsoft YaHei UI", sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+}

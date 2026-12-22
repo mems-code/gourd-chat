@@ -1,14 +1,32 @@
-// Learn more about Tauri commands at https://tauri.app/develop/calling-rust/
-#[tauri::command]
-fn greet(name: &str) -> String {
-    format!("Hello, {}! You've been greeted from Rust!", name)
-}
+mod auth;
+mod commands;
+mod config;
+mod error;
+mod http;
+mod secrets;
+
+use commands::AppState;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    if let Err(e) = secrets::init_store() {
+        eprintln!("初始化系统钥匙串失败：{e}");
+    }
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
-        .invoke_handler(tauri::generate_handler![greet])
+        .plugin(tauri_plugin_store::Builder::new().build())
+        .manage(AppState { client: http::build_client(), auth: Default::default() })
+        .invoke_handler(tauri::generate_handler![
+            commands::server_get,
+            commands::server_set,
+            commands::server_status,
+            commands::auth_login,
+            commands::auth_verify,
+            commands::auth_restore,
+            commands::auth_logout,
+            commands::user_self,
+            commands::open_web,
+        ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }
