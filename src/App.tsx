@@ -1,5 +1,5 @@
 import { useState } from "react";
-import logo from "./assets/logo.svg";
+import logo from "./assets/logo.png";
 import { invoke } from "@tauri-apps/api/core";
 import "./App.css";
 
