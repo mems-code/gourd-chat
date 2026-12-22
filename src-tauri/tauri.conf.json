@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "relay-chat",
+  "productName": "gourd-chat",
   "version": "0.1.0",
-  "identifier": "com.relaychat.app",
+  "identifier": "com.gourdchat.app",
   "build": {
     "beforeDevCommand": "pnpm dev",
     "devUrl": "http://localhost:1420",
@@ -12,7 +12,7 @@
   "app": {
     "windows": [
       {
-        "title": "relay-chat",
+        "title": "gourd-chat",
         "width": 800,
         "height": 600
       }
