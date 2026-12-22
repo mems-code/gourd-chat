@@ -1,0 +1,90 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 1000" width="1000" height="1000">
+  <defs>
+    <radialGradient id="disk" cx="50%" cy="38%" r="68%">
+      <stop offset="0" stop-color="#15A975"/>
+      <stop offset="1" stop-color="#067650"/>
+    </radialGradient>
+    <linearGradient id="gourd" x1="0" y1="200" x2="0" y2="842" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#5BCB98"/>
+      <stop offset="0.5" stop-color="#16A06B"/>
+      <stop offset="1" stop-color="#06704B"/>
+    </linearGradient>
+    <linearGradient id="small" x1="0" y1="-62" x2="0" y2="70" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#3DBA85"/>
+      <stop offset="1" stop-color="#087C55"/>
+    </linearGradient>
+    <clipPath id="diskClip"><circle cx="500" cy="500" r="404"/></clipPath>
+    <path id="main" d="M500 205 C530 205 548 228 548 256 C548 282 532 296 524 308
+      C562 330 612 372 612 432 C612 480 578 506 546 522 C622 548 672 600 672 672
+      C672 770 596 842 500 842 C404 842 328 770 328 672 C328 600 378 548 454 522
+      C422 506 388 480 388 432 C388 372 438 330 476 308 C468 296 452 282 452 256
+      C452 228 470 205 500 205 Z"/>
+    <clipPath id="mainClip"><use href="#main"/></clipPath>
+    <path id="miniPath" d="M0 -62 C14 -62 23 -51 23 -38 C23 -26 15 -19 11 -14
+      C34 -6 46 8 46 26 C46 52 26 70 0 70 C-26 70 -46 52 -46 26
+      C-46 8 -34 -6 -11 -14 C-15 -19 -23 -26 -23 -38 C-23 -51 -14 -62 0 -62 Z"/>
+    <g id="mini">
+      <path d="M0 -62 V-84" stroke="#F5F2E4" stroke-width="9" stroke-linecap="round"/>
+      <use href="#miniPath" fill="url(#small)" stroke="#F5F2E4" stroke-width="26"
+           stroke-linejoin="round" paint-order="stroke"/>
+    </g>
+    <path id="leaf" d="M0 0 C18 -26 52 -30 78 -12 C56 10 22 14 0 0 Z"/>
+  </defs>
+
+  <!-- 外圈：红环、奶白环、绿色圆盘 -->
+  <circle cx="500" cy="500" r="492" fill="#C4031A"/>
+  <circle cx="500" cy="500" r="462" fill="#F5F2E4"/>
+  <circle cx="500" cy="500" r="404" fill="url(#disk)"/>
+
+  <g clip-path="url(#diskClip)">
+    <!-- 藤蔓环和叶子 -->
+    <circle cx="500" cy="500" r="368" fill="none" stroke="#F5F2E4" stroke-width="10"/>
+    <g fill="#F5F2E4">
+      <use href="#leaf" transform="translate(318 202) rotate(-160) scale(0.85)"/>
+      <use href="#leaf" transform="translate(682 202) rotate(-20) scale(0.85)"/>
+      <use href="#leaf" transform="translate(150 470) rotate(-115) scale(0.75)"/>
+      <use href="#leaf" transform="translate(850 470) rotate(-65) scale(0.75)"/>
+    </g>
+
+    <!-- 四个小葫芦 -->
+    <use href="#mini" transform="translate(268 330) rotate(-10)"/>
+    <use href="#mini" transform="translate(732 330) rotate(10)"/>
+    <use href="#mini" transform="translate(236 612) rotate(-5)"/>
+    <use href="#mini" transform="translate(764 612) rotate(5)"/>
+
+    <!-- 顶部藤蔓和嫩芽 -->
+    <path d="M500 214 V118" fill="none" stroke="#F5F2E4" stroke-width="22" stroke-linecap="round"/>
+    <path d="M500 214 V118" fill="none" stroke="#0B8C5E" stroke-width="10" stroke-linecap="round"/>
+    <g fill="#F5F2E4">
+      <use href="#leaf" transform="translate(500 140) rotate(-35) scale(1.0)"/>
+      <use href="#leaf" transform="translate(500 150) rotate(-150) scale(0.8)"/>
+    </g>
+    <g fill="#2FB27D">
+      <use href="#leaf" transform="translate(506 138) rotate(-35) scale(0.72)"/>
+      <use href="#leaf" transform="translate(494 148) rotate(-150) scale(0.56)"/>
+    </g>
+
+    <!-- 主葫芦：一条连续轮廓，奶白描边在填充下层 -->
+    <use href="#main" fill="url(#gourd)" stroke="#F5F2E4" stroke-width="44"
+         stroke-linejoin="round" paint-order="stroke"/>
+    <g clip-path="url(#mainClip)" fill="none" stroke="#F5F2E4" stroke-width="15" stroke-linecap="round">
+      <path d="M370 452 Q500 492 630 452"/>
+      <path d="M310 612 Q500 660 690 612"/>
+      <path d="M310 718 Q500 768 690 718"/>
+    </g>
+
+    <!-- 腰间的叶子 -->
+    <g fill="#F5F2E4">
+      <use href="#leaf" transform="translate(478 312) rotate(165) scale(1.45)"/>
+      <use href="#leaf" transform="translate(522 312) rotate(15) scale(1.45)"/>
+    </g>
+    <g fill="#0E9463">
+      <use href="#leaf" transform="translate(468 313) rotate(165) scale(1.05)"/>
+      <use href="#leaf" transform="translate(532 313) rotate(15) scale(1.05)"/>
+    </g>
+
+    <!-- 底部山丘 -->
+    <path d="M250 910 Q330 830 410 866 Q450 846 500 846 Q550 846 590 866 Q670 830 750 910 Z" fill="#F5F2E4"/>
+    <path d="M428 910 Q462 858 500 846 Q538 858 572 910 Z" fill="#C4031A"/>
+  </g>
+</svg>

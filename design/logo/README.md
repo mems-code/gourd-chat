@@ -10,13 +10,14 @@
 
 注意：iOS 图标不能有透明通道，生成 iOS 图标时加 `--ios-color "#背景色"`。
 
-## 当前文件（2026-12-22 由 logo.jpg 生成）
+## 当前文件（2026-12-22 按 logo1 的构图重绘为矢量）
 
 | 文件 | 说明 |
 |---|---|
-| `logo.jpg` | 原图（米色纸纹背景，右下角有"元宝 AI生成"水印） |
-| `emblem.png` | 圆形徽标，透明背景，446×446 |
-| `app-icon.png` | 1024×1024 透明画布，徽标缩放到 820×820 居中，用于 `pnpm tauri icon` |
-| `logo-full.png` | 徽标 + "葫芦娃 HULU"文字，透明背景。文字含"葫芦娃"，有商标风险，正式使用前不要放进产品 |
+| `logo.svg` | 徽标矢量源文件，1000×1000 画布，所有图形都是贝塞尔曲线。改图只改这个文件 |
+| `app-icon.svg` / `app-icon.png` | 1024×1024 透明画布，徽标 820×820 居中，用于 `pnpm tauri icon` |
+| `emblem.png` | 徽标 2048×2048，透明背景 |
+| `logo-full.svg` / `logo-full.png` | 徽标 + "葫芦娃 GOURD"，3120 宽，透明背景。文字是 `<text>`，依赖本机的 Noto Sans SC 字体，交给别人用请给 PNG 或先转曲。"葫芦娃"有商标风险，正式使用前不要放进产品 |
+| `logo.jpg`、`logo1.jpg`、`logo1.png` | 原始参考图。`logo1.jpg` 和 `logo1.png` 内容完全相同，实际都是 PNG |
 
-iOS 图标已用 `--ios-color "#FCFBEE"`（原图纸色）填充背景。还没有矢量版 `logo.svg`，需要设计师按徽标重绘。
+重新出图：用 resvg 渲染 `logo.svg`，再执行 `pnpm tauri icon design/logo/app-icon.png --ios-color "#F5F2E4"`。
