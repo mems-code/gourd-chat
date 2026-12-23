@@ -49,3 +49,36 @@ pub fn delete_session(origin: &str) -> AppResult<()> {
         Err(e) => Err(e.into()),
     }
 }
+
+/// 设备专用 sk- 令牌（设计文档 5.1）
+#[derive(Serialize, Deserialize, Clone)]
+pub struct StoredRelayKey {
+    pub token_id: i64,
+    pub name: String,
+    pub key: String,
+}
+
+fn relay_entry(origin: &str, user_id: i64) -> AppResult<Entry> {
+    Ok(Entry::new(SERVICE, &format!("gourdchat/{origin}/sk/{user_id}"))?)
+}
+
+pub fn load_relay_key(origin: &str, user_id: i64) -> AppResult<Option<StoredRelayKey>> {
+    match relay_entry(origin, user_id)?.get_password() {
+        Ok(s) => Ok(serde_json::from_str(&s).ok()),
+        Err(KeyringError::NoEntry) => Ok(None),
+        Err(e) => Err(e.into()),
+    }
+}
+
+pub fn save_relay_key(origin: &str, user_id: i64, key: &StoredRelayKey) -> AppResult<()> {
+    let json = serde_json::to_string(key).expect("serialize relay key");
+    relay_entry(origin, user_id)?.set_password(&json)?;
+    Ok(())
+}
+
+pub fn delete_relay_key(origin: &str, user_id: i64) -> AppResult<()> {
+    match relay_entry(origin, user_id)?.delete_credential() {
+        Ok(()) | Err(KeyringError::NoEntry) => Ok(()),
+        Err(e) => Err(e.into()),
+    }
+}

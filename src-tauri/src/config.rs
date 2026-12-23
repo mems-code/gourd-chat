@@ -6,6 +6,7 @@ use crate::error::{AppError, AppResult};
 
 const SETTINGS_FILE: &str = "settings.json";
 const KEY_SERVER: &str = "server_origin";
+const KEY_DEVICE_ID: &str = "device_id";
 
 /// 编译期默认服务器地址，`GOURDCHAT_SERVER=https://example.com pnpm tauri build`
 const DEFAULT_SERVER: Option<&str> = option_env!("GOURDCHAT_SERVER");
@@ -41,6 +42,20 @@ pub fn get_server<R: Runtime>(app: &AppHandle<R>) -> Option<String> {
 
 pub fn require_server<R: Runtime>(app: &AppHandle<R>) -> AppResult<String> {
     get_server(app).ok_or_else(|| AppError::InvalidInput("请先设置服务器地址".into()))
+}
+
+/// 本机设备 ID（UUIDv7），首次调用时生成并保存（设计文档 5.1）
+pub fn device_id<R: Runtime>(app: &AppHandle<R>) -> AppResult<String> {
+    let store = app
+        .store(SETTINGS_FILE)
+        .map_err(|e| AppError::Internal(e.to_string()))?;
+    if let Some(id) = store.get(KEY_DEVICE_ID).and_then(|v| v.as_str().map(str::to_owned)).filter(|s| s.len() >= 8) {
+        return Ok(id);
+    }
+    let id = uuid::Uuid::now_v7().to_string();
+    store.set(KEY_DEVICE_ID, id.clone());
+    store.save().map_err(|e| AppError::Internal(e.to_string()))?;
+    Ok(id)
 }
 
 pub fn set_server<R: Runtime>(app: &AppHandle<R>, input: &str) -> AppResult<String> {

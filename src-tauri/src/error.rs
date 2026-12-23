@@ -25,6 +25,12 @@ pub enum AppError {
     Unsupported(String),
     #[error("{0}")]
     Keyring(String),
+    /// 中转接口拒绝了设备令牌（被删除或禁用），调用方应重新准备令牌
+    #[error("{0}")]
+    TokenInvalid(String),
+    /// 服务器没有开放设备令牌的分组（设计文档 2.2、7.3）
+    #[error("{0}")]
+    GroupUnavailable(String),
     #[error("{0}")]
     Internal(String),
 }

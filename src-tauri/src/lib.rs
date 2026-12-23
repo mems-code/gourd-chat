@@ -1,11 +1,14 @@
 mod auth;
 mod commands;
 mod config;
+mod db;
 mod error;
 mod http;
+mod relay;
 mod secrets;
 
 use commands::AppState;
+use tauri::Manager;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -15,7 +18,17 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_store::Builder::new().build())
-        .manage(AppState { client: http::build_client(), auth: Default::default(), pending_login: Default::default() })
+        .setup(|app| {
+            let path = app.path().app_data_dir()?.join("gourdchat.db");
+            let db = db::Db::open(&path)?;
+            app.manage(AppState {
+                client: http::build_client(),
+                auth: Default::default(),
+                db,
+                pending_login: Default::default(),
+            });
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             commands::server_get,
             commands::server_set,
@@ -26,6 +39,8 @@ pub fn run() {
             commands::auth_restore,
             commands::auth_logout,
             commands::user_self,
+            commands::relay_prepare,
+            commands::models_list,
             commands::open_web,
         ])
         .run(tauri::generate_context!())

@@ -9,11 +9,14 @@ use tauri_plugin_opener::OpenerExt;
 use crate::auth::login::{self, ServerStatus};
 use crate::auth::{AuthState, User, session};
 use crate::config;
+use crate::db::Db;
 use crate::error::{AppError, AppResult};
+use crate::relay::{self, models::ModelInfo};
 
 pub struct AppState {
     pub client: reqwest::Client,
     pub auth: AuthState,
+    pub db: Db,
     pub pending_login: std::sync::Mutex<Option<PendingLogin>>,
 }
 
@@ -126,6 +129,24 @@ pub async fn auth_logout(app: AppHandle, state: State<'_, AppState>) -> AppResul
 #[tauri::command]
 pub async fn user_self(state: State<'_, AppState>) -> AppResult<User> {
     session::api_request(&state.client, &state.auth, Method::GET, "/api/user/self", None).await
+}
+
+/// 准备设备令牌（设计文档 5.1），返回令牌名
+#[tauri::command]
+pub async fn relay_prepare(app: AppHandle, state: State<'_, AppState>) -> AppResult<String> {
+    let device_id = config::device_id(&app)?;
+    Ok(relay::token::prepare(&state.client, &state.auth, &device_id).await?.name)
+}
+
+/// 模型列表。`refresh=false` 时返回本地缓存（可能为空），`true` 时从服务器拉取并更新缓存。
+#[tauri::command]
+pub async fn models_list(app: AppHandle, state: State<'_, AppState>, refresh: bool) -> AppResult<Vec<ModelInfo>> {
+    if !refresh {
+        let (origin, user_id) = session::current(&state.auth).await?;
+        return state.db.list_models(&origin, user_id).await;
+    }
+    let device_id = config::device_id(&app)?;
+    relay::refresh_models(&state.client, &state.auth, &state.db, &device_id).await
 }
 
 /// 用系统浏览器打开服务器上的网页，只接受站内路径

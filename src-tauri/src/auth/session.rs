@@ -113,6 +113,13 @@ async fn access_token(client: &Client, state: &AuthState, stale: Option<&str>) -
     Ok((s.origin.clone(), s.access_token.clone()))
 }
 
+/// 当前登录的服务器源和用户 ID
+pub async fn current(state: &AuthState) -> AppResult<(String, i64)> {
+    let guard = state.session.lock().await;
+    let s = guard.as_ref().ok_or_else(AppError::unauthenticated)?;
+    Ok((s.origin.clone(), s.user_id))
+}
+
 /// 带访问令牌调用 /api/*；收到 401 时刷新一次再重试一次
 pub async fn api_request<T: DeserializeOwned>(
     client: &Client,

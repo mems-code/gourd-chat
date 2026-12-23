@@ -195,6 +195,100 @@ async fn e2e_browser_login_full_flow() {
     assert!(matches!(self_user(&client, &state).await, Err(AppError::Unauthenticated(_))));
 }
 
+/// 网页上按名称查令牌（返回 id、group）。用列表接口：搜索接口每分钟限 10 次，留给被测代码用。
+async fn web_find_tokens(client: &Client, origin: &str, web_token: &str, name: &str) -> Vec<Value> {
+    let body: Value = client
+        .get(format!("{origin}/api/token/?p=1&page_size=100"))
+        .header(AUTHORIZATION, format!("Bearer {web_token}"))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    body["data"]["items"].as_array().cloned().unwrap_or_default().into_iter().filter(|t| t["name"] == name).collect()
+}
+
+/// M2：设备令牌准备和模型列表。需要先跑 .tools/scripts/e2e_m2_setup.sh（gourdchat 分组 + 测试渠道）。
+#[tokio::test(flavor = "multi_thread")]
+#[ignore]
+async fn e2e_relay_token_and_models() {
+    use crate::db::Db;
+    use crate::relay::{self, token};
+
+    let origin = env("GOURDCHAT_E2E_SERVER");
+    secrets::init_store().unwrap();
+    let client = http::build_client();
+    let state = AuthState::default();
+    let (result, _, _) = desktop_login(&client, &state, &origin, Browser::Confirm).await;
+    let user = result.unwrap();
+    secrets::delete_relay_key(&origin, user.id).unwrap();
+    // 每次运行用新的设备 ID，互不干扰
+    let device_id = uuid::Uuid::now_v7().to_string();
+    let name = token::token_name(&device_id);
+    let web_token = web_login(&client, &origin).await;
+
+    // 首次准备：服务端新建令牌，分组是 gourdchat，完整 Key 进钥匙串
+    let first = token::prepare(&client, &state, &device_id).await.unwrap();
+    assert_eq!(first.name, name);
+    assert!(first.key.starts_with("sk-") && first.key.len() > 20);
+    let listed = web_find_tokens(&client, &origin, &web_token, &name).await;
+    assert_eq!(listed.len(), 1);
+    assert_eq!(listed[0]["group"], token::TOKEN_GROUP);
+    assert_eq!(secrets::load_relay_key(&origin, user.id).unwrap().unwrap().key, first.key);
+
+    // 钥匙串被清掉（相当于重装或换钥匙串）后再准备：复用同一个令牌，不新建
+    secrets::delete_relay_key(&origin, user.id).unwrap();
+    let again = token::prepare(&client, &state, &device_id).await.unwrap();
+    assert_eq!(again.token_id, first.token_id);
+    assert_eq!(again.key, first.key);
+    assert_eq!(web_find_tokens(&client, &origin, &web_token, &name).await.len(), 1);
+
+    // 用户在网页上把分组改成 default：下次准备时改回 gourdchat
+    let changed = client
+        .put(format!("{origin}/api/token/"))
+        .header(AUTHORIZATION, format!("Bearer {web_token}"))
+        .json(&json!({"id": first.token_id, "name": name, "expired_time": -1, "unlimited_quota": true, "group": "default"}))
+        .send()
+        .await
+        .unwrap();
+    assert!(changed.status().is_success());
+    assert_eq!(web_find_tokens(&client, &origin, &web_token, &name).await[0]["group"], "default");
+    secrets::delete_relay_key(&origin, user.id).unwrap();
+    token::prepare(&client, &state, &device_id).await.unwrap();
+    assert_eq!(web_find_tokens(&client, &origin, &web_token, &name).await[0]["group"], token::TOKEN_GROUP);
+
+    // 模型列表：只列出 gourdchat 分组里渠道的模型，并写进缓存
+    let db = Db::open_in_memory().unwrap();
+    let models = relay::refresh_models(&client, &state, &db, &device_id).await.unwrap();
+    let ids: Vec<_> = models.iter().map(|m| m.id.as_str()).collect();
+    assert!(ids.contains(&"gpt-e2e") && ids.contains(&"claude-e2e"), "{ids:?}");
+    assert_eq!(db.list_models(&origin, user.id).await.unwrap(), models);
+
+    // 令牌在网页上被删除：中转接口返回 401，自动重建令牌后成功
+    let deleted = client
+        .delete(format!("{origin}/api/token/{}", first.token_id))
+        .header(AUTHORIZATION, format!("Bearer {web_token}"))
+        .send()
+        .await
+        .unwrap();
+    assert!(deleted.status().is_success());
+    relay::refresh_models(&client, &state, &db, &device_id).await.unwrap();
+    let rebuilt = secrets::load_relay_key(&origin, user.id).unwrap().unwrap();
+    assert_ne!(rebuilt.token_id, first.token_id);
+    assert_eq!(web_find_tokens(&client, &origin, &web_token, &name).await.len(), 1);
+
+    // 清理：删掉本次的令牌，登出
+    client
+        .delete(format!("{origin}/api/token/{}", rebuilt.token_id))
+        .header(AUTHORIZATION, format!("Bearer {web_token}"))
+        .send()
+        .await
+        .unwrap();
+    secrets::delete_relay_key(&origin, user.id).unwrap();
+    session::logout(&client, &state, &origin).await.unwrap();
+}
+
 #[tokio::test(flavor = "multi_thread")]
 #[ignore]
 async fn e2e_unpatched_server_is_reported() {

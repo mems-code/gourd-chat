@@ -9,6 +9,8 @@ export type ErrorKind =
   | "login_timeout"
   | "unsupported"
   | "keyring"
+  | "token_invalid"
+  | "group_unavailable"
   | "internal";
 
 /** Rust AppError 序列化后的形状 */
@@ -48,6 +50,11 @@ export interface ServerStatus {
   custom_currency_exchange_rate: number;
 }
 
+export interface ModelInfo {
+  id: string;
+  owned_by: string;
+}
+
 export const ipc = {
   serverGet: () => invoke<string | null>("server_get"),
   serverSet: (url: string) => invoke<string>("server_set", { url }),
@@ -59,5 +66,9 @@ export const ipc = {
   authRestore: () => invoke<User | null>("auth_restore"),
   authLogout: () => invoke<void>("auth_logout"),
   userSelf: () => invoke<User>("user_self"),
+  /** 准备本机令牌，返回令牌名 */
+  relayPrepare: () => invoke<string>("relay_prepare"),
+  /** refresh=false 读本地缓存，true 从服务器拉取 */
+  modelsList: (refresh: boolean) => invoke<ModelInfo[]>("models_list", { refresh }),
   openWeb: (path: string) => invoke<void>("open_web", { path }),
 };
