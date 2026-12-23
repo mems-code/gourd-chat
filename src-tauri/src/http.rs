@@ -91,16 +91,10 @@ impl<T> ApiEnvelope<T> {
 /// new-api 返回英文 message 和 message_key，由客户端自行翻译
 fn translate(key: &str) -> Option<&'static str> {
     Some(match key {
-        "Username or password is incorrect, or user has been banned" => "用户名或密码错误，或账号已被封禁",
+        "Authorization code is invalid or expired" => "授权已失效，请重新登录",
         "Invalid parameters" => "请求参数无效",
         "User has been banned" => "账号已被封禁",
-        "Password login has been disabled by administrator" => "当前服务器未开放密码登录",
         "Database error, please contact the administrator" => "服务器数据库出错，请联系管理员",
-        "Verification failed. Please try again." => "验证码错误，请重试",
-        "Two-factor authentication is temporarily locked." => "两步验证已被临时锁定，请稍后再试",
-        "This verification method is currently unavailable." => "该验证方式暂不可用",
-        "Turnstile token is empty" => "缺少人机验证结果，请重新登录",
-        "Turnstile verification failed, please refresh and try again!" => "人机验证失败，请重新登录",
         _ => return None,
     })
 }

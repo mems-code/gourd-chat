@@ -15,13 +15,14 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_store::Builder::new().build())
-        .manage(AppState { client: http::build_client(), auth: Default::default() })
+        .manage(AppState { client: http::build_client(), auth: Default::default(), pending_login: Default::default() })
         .invoke_handler(tauri::generate_handler![
             commands::server_get,
             commands::server_set,
             commands::server_status,
-            commands::auth_login,
-            commands::auth_verify,
+            commands::auth_browser_login,
+            commands::auth_browser_cancel,
+            commands::auth_browser_reopen,
             commands::auth_restore,
             commands::auth_logout,
             commands::user_self,

@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "主窗口权限。turnstile 窗口加载远程页面，不在这里列出，不授予任何权限",
+  "description": "主窗口权限",
   "windows": [
     "main"
   ],

@@ -1,8 +1,6 @@
 pub mod cookie;
-pub mod crypto;
 pub mod login;
 pub mod session;
-pub mod turnstile;
 
 #[cfg(test)]
 mod e2e_tests;
@@ -33,7 +31,7 @@ pub struct SessionView {
     pub sid: String,
 }
 
-/// 登录、两步验证、刷新成功时的 data
+/// 换取会话、刷新成功时的 data
 #[derive(Debug, Deserialize)]
 pub struct AuthData {
     pub access_token: String,

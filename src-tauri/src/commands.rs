@@ -2,10 +2,11 @@
 
 use reqwest::Method;
 use serde::Serialize;
-use tauri::{AppHandle, State};
+use tauri::{AppHandle, Manager, State};
+use tokio::sync::oneshot;
 use tauri_plugin_opener::OpenerExt;
 
-use crate::auth::login::{self, LoginResult, ServerStatus};
+use crate::auth::login::{self, ServerStatus};
 use crate::auth::{AuthState, User, session};
 use crate::config;
 use crate::error::{AppError, AppResult};
@@ -13,6 +14,7 @@ use crate::error::{AppError, AppResult};
 pub struct AppState {
     pub client: reqwest::Client,
     pub auth: AuthState,
+    pub pending_login: std::sync::Mutex<Option<PendingLogin>>,
 }
 
 #[tauri::command]
@@ -44,21 +46,67 @@ pub async fn server_status(app: AppHandle, state: State<'_, AppState>) -> AppRes
     Ok(StatusResult { origin, status })
 }
 
-#[tauri::command]
-pub async fn auth_login(
-    app: AppHandle,
-    state: State<'_, AppState>,
-    username: String,
-    password: String,
-) -> AppResult<LoginResult> {
-    let origin = config::require_server(&app)?;
-    login::login(&app, &state.client, &state.auth, &origin, &username, &password).await
+/// 正在进行的浏览器登录：取消用的发送端和授权页地址（"重新打开浏览器"用）
+pub struct PendingLogin {
+    cancel: oneshot::Sender<()>,
+    url: String,
 }
 
+/// 在浏览器中登录。一直等到用户在网页上确认、取消或超时才返回。
 #[tauri::command]
-pub async fn auth_verify(app: AppHandle, state: State<'_, AppState>, flow_token: String, code: String) -> AppResult<User> {
+pub async fn auth_browser_login(app: AppHandle, state: State<'_, AppState>) -> AppResult<User> {
     let origin = config::require_server(&app)?;
-    login::verify(&state.client, &state.auth, &origin, &flow_token, &code).await
+    let (cancel_tx, cancel_rx) = oneshot::channel();
+    let mut own_url = String::new();
+    let open = |url: &str| {
+        // 新的登录会替换旧的：旧的发送端被丢弃，旧的等待随之结束
+        own_url = url.to_owned();
+        *state.pending_login.lock().unwrap() = Some(PendingLogin { cancel: cancel_tx, url: url.to_owned() });
+        app.opener()
+            .open_url(url, None::<&str>)
+            .map_err(|e| AppError::Internal(format!("无法打开浏览器：{e}")))
+    };
+    let result = login::browser_login(
+        &state.client,
+        &state.auth,
+        &origin,
+        &login::device_name(),
+        login::LOGIN_TIMEOUT,
+        open,
+        cancel_rx,
+    )
+    .await;
+    {
+        let mut pending = state.pending_login.lock().unwrap();
+        if pending.as_ref().is_some_and(|p| p.url == own_url) {
+            *pending = None;
+        }
+    }
+    if result.is_ok()
+        && let Some(window) = app.get_webview_window("main")
+    {
+        let _ = window.unminimize();
+        let _ = window.set_focus();
+    }
+    result
+}
+
+/// 取消正在等待的浏览器登录
+#[tauri::command]
+pub fn auth_browser_cancel(state: State<'_, AppState>) {
+    if let Some(pending) = state.pending_login.lock().unwrap().take() {
+        let _ = pending.cancel.send(());
+    }
+}
+
+/// 用户关掉了浏览器标签页时，重新打开同一个授权页
+#[tauri::command]
+pub fn auth_browser_reopen(app: AppHandle, state: State<'_, AppState>) -> AppResult<()> {
+    let url = state.pending_login.lock().unwrap().as_ref().map(|p| p.url.clone());
+    let url = url.ok_or_else(|| AppError::InvalidInput("当前没有进行中的登录".into()))?;
+    app.opener()
+        .open_url(url, None::<&str>)
+        .map_err(|e| AppError::Internal(format!("无法打开浏览器：{e}")))
 }
 
 #[tauri::command]

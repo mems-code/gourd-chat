@@ -1,12 +1,10 @@
-import { useEffect, useState, type FormEvent } from "react";
-import { Loader2, Server } from "lucide-react";
+import { useEffect, useState } from "react";
+import { ExternalLink, Loader2, Server } from "lucide-react";
 import logo from "@/assets/logo.png";
 import { Button } from "@/components/ui/button";
-import { Input, Label } from "@/components/ui/input";
 import { errorMessage, ipc, type ServerStatus } from "@/lib/ipc";
 import { useAuth } from "@/stores/auth";
 import { ServerForm } from "./ServerForm";
-import { VerifyForm } from "./VerifyForm";
 
 type ServerState =
   | { state: "loading" }
@@ -18,11 +16,8 @@ export function LoginPage() {
   const { bootError, boot, signedIn } = useAuth();
   const [server, setServer] = useState<ServerState>({ state: "loading" });
   const [editingServer, setEditingServer] = useState(false);
-  const [username, setUsername] = useState("");
-  const [password, setPassword] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [waiting, setWaiting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [flow, setFlow] = useState<{ token: string; expiresAt: number } | null>(null);
 
   async function loadStatus() {
     setServer({ state: "loading" });
@@ -43,19 +38,16 @@ export function LoginPage() {
     void loadStatus();
   }, []);
 
-  async function onSubmit(e: FormEvent) {
-    e.preventDefault();
-    if (busy) return;
-    setBusy(true);
+  async function login() {
+    if (waiting) return;
+    setWaiting(true);
     setError(null);
     try {
-      const res = await ipc.authLogin(username, password);
-      if (res.type === "logged_in") signedIn(res.user);
-      else setFlow({ token: res.flow_token, expiresAt: res.expires_at });
+      signedIn(await ipc.authBrowserLogin());
     } catch (err) {
       setError(errorMessage(err));
     } finally {
-      setBusy(false);
+      setWaiting(false);
     }
   }
 
@@ -78,23 +70,25 @@ export function LoginPage() {
             onSaved={() => {
               setEditingServer(false);
               setError(null);
-              setFlow(null);
               void loadStatus();
             }}
           />
-        ) : flow ? (
-          <VerifyForm
-            flowToken={flow.token}
-            expiresAt={flow.expiresAt}
-            onSuccess={signedIn}
-            onBack={(message) => {
-              setFlow(null);
-              setPassword("");
-              setError(message ?? null);
-            }}
-          />
+        ) : waiting ? (
+          <div className="flex flex-col items-center gap-4 text-center">
+            <Loader2 className="size-6 animate-spin text-muted-foreground" />
+            <p className="text-sm">已在浏览器中打开，请在网页上确认登录</p>
+            <div className="flex gap-2">
+              <Button variant="outline" onClick={() => void ipc.authBrowserReopen().catch((e) => setError(errorMessage(e)))}>
+                <ExternalLink />
+                重新打开浏览器
+              </Button>
+              <Button variant="ghost" onClick={() => void ipc.authBrowserCancel()}>
+                取消
+              </Button>
+            </div>
+          </div>
         ) : (
-          <form onSubmit={onSubmit} className="flex flex-col gap-4">
+          <div className="flex flex-col gap-4">
             {bootError && (
               <Notice>
                 恢复登录失败：{bootError}
@@ -104,39 +98,11 @@ export function LoginPage() {
               </Notice>
             )}
             {server.state === "error" && <Notice>无法连接服务器：{server.message}</Notice>}
-            {status && !status.password_login_enabled && <Notice>当前服务器未开放密码登录</Notice>}
+            {error && <p className="text-center text-sm text-destructive">{error}</p>}
 
-            <div className="flex flex-col gap-2">
-              <Label htmlFor="username">用户名</Label>
-              <Input
-                id="username"
-                autoComplete="username"
-                autoFocus
-                value={username}
-                onChange={(e) => setUsername(e.target.value)}
-              />
-            </div>
-            <div className="flex flex-col gap-2">
-              <div className="flex items-center justify-between">
-                <Label htmlFor="password">密码</Label>
-                <Button variant="link" size="sm" className="h-auto px-0" onClick={() => void ipc.openWeb("/forgot-password")}>
-                  忘记密码
-                </Button>
-              </div>
-              <Input
-                id="password"
-                type="password"
-                autoComplete="current-password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-              />
-            </div>
-
-            {error && <p className="text-sm text-destructive">{error}</p>}
-
-            <Button type="submit" disabled={busy || !status?.password_login_enabled || !username || !password}>
-              {busy && <Loader2 className="animate-spin" />}
-              {busy && status?.turnstile_check ? "请在弹出的窗口中完成人机验证" : "登录"}
+            <Button disabled={!status} onClick={() => void login()}>
+              <ExternalLink />
+              在浏览器中登录
             </Button>
 
             {status?.register_enabled && (
@@ -147,10 +113,10 @@ export function LoginPage() {
                 </Button>
               </p>
             )}
-          </form>
+          </div>
         )}
 
-        {!showServerForm && (
+        {!showServerForm && !waiting && (
           <div className="mt-8 flex items-center justify-center gap-1 text-xs text-muted-foreground">
             <Server className="size-3.5" />
             <span className="max-w-56 truncate">{origin ?? "未设置服务器"}</span>

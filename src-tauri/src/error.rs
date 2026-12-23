@@ -15,15 +15,14 @@ pub enum AppError {
     Unauthenticated(String),
     #[error("{0}")]
     InvalidInput(String),
+    /// 用户在网页上点了取消，或在客户端取消了等待
     #[error("{0}")]
-    PasswordLoginDisabled(String),
+    LoginCancelled(String),
     #[error("{0}")]
-    TurnstileCancelled(String),
+    LoginTimeout(String),
+    /// 服务器没有打桌面端授权补丁
     #[error("{0}")]
-    TurnstileUnavailable(String),
-    /// 账号只开了 Passkey，客户端第一版不支持
-    #[error("{0}")]
-    PasskeyOnly(String),
+    Unsupported(String),
     #[error("{0}")]
     Keyring(String),
     #[error("{0}")]

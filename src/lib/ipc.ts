@@ -5,10 +5,9 @@ export type ErrorKind =
   | "api"
   | "unauthenticated"
   | "invalid_input"
-  | "password_login_disabled"
-  | "turnstile_cancelled"
-  | "turnstile_unavailable"
-  | "passkey_only"
+  | "login_cancelled"
+  | "login_timeout"
+  | "unsupported"
   | "keyring"
   | "internal";
 
@@ -41,10 +40,7 @@ export interface User {
 export interface ServerStatus {
   system_name: string;
   logo: string;
-  password_login_enabled: boolean;
-  password_login_encryption_enabled: boolean;
   register_enabled: boolean;
-  turnstile_check: boolean;
   quota_per_unit: number;
   display_in_currency: boolean;
   quota_display_type: string;
@@ -52,18 +48,14 @@ export interface ServerStatus {
   custom_currency_exchange_rate: number;
 }
 
-export type LoginResult =
-  | { type: "logged_in"; user: User }
-  | { type: "need_verify"; flow_token: string; expires_at: number };
-
 export const ipc = {
   serverGet: () => invoke<string | null>("server_get"),
   serverSet: (url: string) => invoke<string>("server_set", { url }),
   serverStatus: () => invoke<{ origin: string; status: ServerStatus }>("server_status"),
-  authLogin: (username: string, password: string) =>
-    invoke<LoginResult>("auth_login", { username, password }),
-  authVerify: (flowToken: string, code: string) =>
-    invoke<User>("auth_verify", { flowToken, code }),
+  /** 打开浏览器授权，一直等到网页上确认、取消或超时才返回 */
+  authBrowserLogin: () => invoke<User>("auth_browser_login"),
+  authBrowserCancel: () => invoke<void>("auth_browser_cancel"),
+  authBrowserReopen: () => invoke<void>("auth_browser_reopen"),
   authRestore: () => invoke<User | null>("auth_restore"),
   authLogout: () => invoke<void>("auth_logout"),
   userSelf: () => invoke<User>("user_self"),
