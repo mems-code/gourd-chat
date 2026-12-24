@@ -26,6 +26,7 @@ pub fn run() {
                 auth: Default::default(),
                 db,
                 pending_login: Default::default(),
+                chats: Default::default(),
             });
             Ok(())
         })
@@ -42,6 +43,9 @@ pub fn run() {
             commands::relay_prepare,
             commands::models_list,
             commands::open_web,
+            commands::open_external,
+            commands::chat_send,
+            commands::chat_cancel,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

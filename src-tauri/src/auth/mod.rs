@@ -3,7 +3,7 @@ pub mod login;
 pub mod session;
 
 #[cfg(test)]
-mod e2e_tests;
+pub(crate) mod e2e_tests;
 
 use serde::{Deserialize, Serialize};
 use tokio::sync::Mutex;

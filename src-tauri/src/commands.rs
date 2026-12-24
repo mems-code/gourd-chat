@@ -2,7 +2,9 @@
 
 use reqwest::Method;
 use serde::Serialize;
+use tauri::ipc::Channel;
 use tauri::{AppHandle, Manager, State};
+use tokio_util::sync::CancellationToken;
 use tokio::sync::oneshot;
 use tauri_plugin_opener::OpenerExt;
 
@@ -11,6 +13,7 @@ use crate::auth::{AuthState, User, session};
 use crate::config;
 use crate::db::Db;
 use crate::error::{AppError, AppResult};
+use crate::relay::chat::{ChatEvent, ChatMessage};
 use crate::relay::{self, models::ModelInfo};
 
 pub struct AppState {
@@ -18,6 +21,8 @@ pub struct AppState {
     pub auth: AuthState,
     pub db: Db,
     pub pending_login: std::sync::Mutex<Option<PendingLogin>>,
+    /// 进行中的聊天请求：请求 ID → 取消令牌
+    pub chats: std::sync::Mutex<std::collections::HashMap<String, CancellationToken>>,
 }
 
 #[tauri::command]
@@ -159,4 +164,84 @@ pub fn open_web(app: AppHandle, path: String) -> AppResult<()> {
     app.opener()
         .open_url(format!("{origin}{path}"), None::<&str>)
         .map_err(|e| AppError::Internal(e.to_string()))
+}
+
+/// 流式聊天（设计文档 7.1、7.2）。结果全部通过 `on_event` 推送，生成结束后命令才返回。
+#[tauri::command]
+pub async fn chat_send(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    request_id: String,
+    model: String,
+    messages: Vec<ChatMessage>,
+    on_event: Channel<ChatEvent>,
+) -> AppResult<()> {
+    if request_id.is_empty() || request_id.len() > 64 {
+        return Err(AppError::InvalidInput("无效的请求 ID".into()));
+    }
+    if model.trim().is_empty() {
+        return Err(AppError::InvalidInput("没有选择模型".into()));
+    }
+    if messages.is_empty() || messages.iter().any(|m| !matches!(m.role.as_str(), "system" | "user" | "assistant")) {
+        return Err(AppError::InvalidInput("消息格式不正确".into()));
+    }
+    let device_id = config::device_id(&app)?;
+    let cancel = CancellationToken::new();
+    {
+        let mut chats = state.chats.lock().unwrap();
+        if chats.contains_key(&request_id) {
+            return Err(AppError::InvalidInput("请求 ID 重复".into()));
+        }
+        chats.insert(request_id.clone(), cancel.clone());
+    }
+    // 前端页面关闭后 send 会失败，此时继续读完也没有意义，直接取消
+    let mut emit = |e: ChatEvent| {
+        if on_event.send(e).is_err() {
+            cancel.cancel();
+        }
+    };
+    relay::send_chat(&state.client, &state.auth, &device_id, &model, &messages, &cancel, &mut emit).await;
+    state.chats.lock().unwrap().remove(&request_id);
+    Ok(())
+}
+
+/// 停止生成。请求已经结束时什么也不做。
+#[tauri::command]
+pub fn chat_cancel(state: State<'_, AppState>, request_id: String) {
+    if let Some(cancel) = state.chats.lock().unwrap().get(&request_id) {
+        cancel.cancel();
+    }
+}
+
+/// 检查消息里的链接能不能交给系统浏览器：只接受 http(s)，拒绝带用户名密码的地址
+pub fn external_url(raw: &str) -> AppResult<url::Url> {
+    let invalid = || AppError::InvalidInput("不支持打开这个链接".into());
+    let url = url::Url::parse(raw.trim()).map_err(|_| invalid())?;
+    if !matches!(url.scheme(), "http" | "https") || !url.username().is_empty() || url.password().is_some() || url.host().is_none() {
+        return Err(invalid());
+    }
+    Ok(url)
+}
+
+/// 用系统浏览器打开消息里的链接（设计文档 9、11）
+#[tauri::command]
+pub fn open_external(app: AppHandle, url: String) -> AppResult<()> {
+    let url = external_url(&url)?;
+    app.opener()
+        .open_url(url.as_str(), None::<&str>)
+        .map_err(|e| AppError::Internal(e.to_string()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::external_url;
+
+    #[test]
+    fn external_url_rules() {
+        assert!(external_url("https://example.com/a?b=1").is_ok());
+        assert!(external_url("http://example.com").is_ok());
+        for bad in ["file:///C:/x", "javascript:alert(1)", "https://u:p@example.com", "https://u@example.com", "mailto:a@b.c", "foo"] {
+            assert!(external_url(bad).is_err(), "{bad}");
+        }
+    }
 }

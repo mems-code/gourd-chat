@@ -1,4 +1,4 @@
-import { invoke } from "@tauri-apps/api/core";
+import { Channel, invoke } from "@tauri-apps/api/core";
 
 export type ErrorKind =
   | "network"
@@ -55,6 +55,32 @@ export interface ModelInfo {
   owned_by: string;
 }
 
+export interface ChatMessage {
+  role: "system" | "user" | "assistant";
+  content: string;
+}
+
+/** 聊天错误分类（设计文档 7.3），和 Rust relay::chat::ErrorKind 一一对应 */
+export type ChatErrorKind =
+  | "token_invalid"
+  | "quota_insufficient"
+  | "group_unavailable"
+  | "rate_limited"
+  | "bad_request"
+  | "upstream"
+  | "network"
+  | "unauthenticated"
+  | "internal";
+
+/** 每次请求以 done、stopped、error 之一结束 */
+export type ChatEvent =
+  | { type: "reasoning"; text: string }
+  | { type: "delta"; text: string }
+  | { type: "usage"; prompt: number; completion: number }
+  | { type: "done"; finish_reason: string | null }
+  | { type: "stopped" }
+  | { type: "error"; kind: ChatErrorKind; message: string };
+
 export const ipc = {
   serverGet: () => invoke<string | null>("server_get"),
   serverSet: (url: string) => invoke<string>("server_set", { url }),
@@ -71,4 +97,13 @@ export const ipc = {
   /** refresh=false 读本地缓存，true 从服务器拉取 */
   modelsList: (refresh: boolean) => invoke<ModelInfo[]>("models_list", { refresh }),
   openWeb: (path: string) => invoke<void>("open_web", { path }),
+  /** 用系统浏览器打开消息里的链接，只接受 http(s) */
+  openExternal: (url: string) => invoke<void>("open_external", { url }),
+  /** 流式聊天：事件走 onEvent，生成结束后 Promise 才完成 */
+  chatSend: (requestId: string, model: string, messages: ChatMessage[], onEvent: (e: ChatEvent) => void) => {
+    const channel = new Channel<ChatEvent>();
+    channel.onmessage = onEvent;
+    return invoke<void>("chat_send", { requestId, model, messages, onEvent: channel });
+  },
+  chatCancel: (requestId: string) => invoke<void>("chat_cancel", { requestId }),
 };

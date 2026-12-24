@@ -17,7 +17,7 @@ use super::{AuthState, User, now_secs, session};
 use crate::error::AppError;
 use crate::{http, secrets};
 
-fn env(k: &str) -> String {
+pub(crate) fn env(k: &str) -> String {
     std::env::var(k).unwrap_or_else(|_| panic!("缺少环境变量 {k}"))
 }
 
@@ -30,7 +30,7 @@ async fn stored_refresh(origin: &str) -> Option<String> {
 }
 
 /// 网页版的登录：返回网页会话的访问令牌
-async fn web_login(client: &Client, origin: &str) -> String {
+pub(crate) async fn web_login(client: &Client, origin: &str) -> String {
     let body: Value = client
         .post(format!("{origin}/api/user/login"))
         .json(&json!({"username": env("GOURDCHAT_E2E_USER"), "password": env("GOURDCHAT_E2E_PASS")}))
@@ -49,7 +49,7 @@ fn query(url: &Url, name: &str) -> String {
 
 /// 浏览器在授权页上的动作
 #[derive(Clone, Copy)]
-enum Browser {
+pub(crate) enum Browser {
     Confirm,
     Cancel,
 }
@@ -89,7 +89,7 @@ async fn act_in_browser(client: Client, origin: String, web_token: String, autho
 }
 
 /// 完整的桌面端登录，返回用户、用掉的授权码和回调的 Location
-async fn desktop_login(client: &Client, state: &AuthState, origin: &str, action: Browser) -> (Result<User, AppError>, String, String) {
+pub(crate) async fn desktop_login(client: &Client, state: &AuthState, origin: &str, action: Browser) -> (Result<User, AppError>, String, String) {
     let web_token = web_login(client, origin).await;
     let (_keep, cancel) = oneshot::channel::<()>();
     let mut browser = None;
