@@ -3,7 +3,7 @@ import { errorMessage, ipc, isAppError, type ChatErrorKind, type ChatEvent, type
 import { signOut } from "@/stores/session";
 import { useAuth } from "@/stores/auth";
 import { useConversations } from "@/stores/conversations";
-import { useModels } from "@/stores/models";
+import { effortOf, useModels } from "@/stores/models";
 
 export type MsgStatus = "streaming" | "complete" | "stopped" | "error";
 
@@ -166,8 +166,10 @@ export const useChat = create<ChatStore>((set, get) => {
       }
     };
 
+    // 发送和重新生成都走这里，用这个模型记住的档位
+    const effort = effortOf(useModels.getState().efforts, model);
     ipc
-      .chatSend(requestId, conversationId, model, text, onEvent)
+      .chatSend(requestId, conversationId, model, effort, text, onEvent)
       .then(() => {
         // 正常情况下结束事件已经到了；万一丢失，按数据库里的最终状态显示
         setTimeout(() => {

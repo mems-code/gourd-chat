@@ -1,8 +1,26 @@
 import { create } from "zustand";
 import { errorMessage, ipc, isAppError } from "@/lib/ipc";
+import { describeModel, type Effort } from "@/lib/models";
 
 /** 上一次选的模型，新会话默认用它（设计文档 6.2）。非敏感，放 localStorage。 */
 const LAST_MODEL_KEY = "gourdchat.lastModel";
+/** 每个模型上次选的思考档位，键是模型 ID，所有会话共用。没有键表示默认，请求里不带档位 */
+const EFFORTS_KEY = "gourdchat.efforts";
+
+function loadEfforts(): Record<string, Effort> {
+  try {
+    const v: unknown = JSON.parse(localStorage.getItem(EFFORTS_KEY) ?? "{}");
+    return v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, Effort>) : {};
+  } catch {
+    return {};
+  }
+}
+
+/** 模型实际要发的档位。存的档位不在这个模型的档位表里（比如表改过）时按默认处理，返回 null */
+export function effortOf(efforts: Record<string, Effort>, model: string): Effort | null {
+  const e = efforts[model];
+  return e && describeModel(model).efforts.includes(e) ? e : null;
+}
 
 interface ModelsStore {
   ids: string[];
@@ -13,10 +31,14 @@ interface ModelsStore {
   /** 服务器没开放分组时为 true，界面提示联系管理员 */
   groupUnavailable: boolean;
   selected: string | null;
+  /** 按模型 ID 记住的思考档位，换账号也保留 */
+  efforts: Record<string, Effort>;
   /** 登录后调用：先显示缓存，再准备令牌并从服务器刷新 */
   init: () => Promise<void>;
   refresh: () => Promise<void>;
   select: (id: string) => void;
+  /** null 表示回到默认 */
+  setEffort: (id: string, effort: Effort | null) => void;
   reset: () => void;
 }
 
@@ -34,6 +56,7 @@ export const useModels = create<ModelsStore>((set, get) => ({
   error: null,
   groupUnavailable: false,
   selected: null,
+  efforts: loadEfforts(),
   init: async () => {
     try {
       const cached = await ipc.modelsList(false);
@@ -63,6 +86,13 @@ export const useModels = create<ModelsStore>((set, get) => ({
   select: (id) => {
     localStorage.setItem(LAST_MODEL_KEY, id);
     set({ selected: id });
+  },
+  setEffort: (id, effort) => {
+    const efforts = { ...get().efforts };
+    if (effort) efforts[id] = effort;
+    else delete efforts[id];
+    localStorage.setItem(EFFORTS_KEY, JSON.stringify(efforts));
+    set({ efforts });
   },
   reset: () => set({ ids: [], tokenName: null, error: null, groupUnavailable: false, selected: null }),
 }));

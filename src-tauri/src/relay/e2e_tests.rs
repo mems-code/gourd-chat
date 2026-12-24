@@ -131,7 +131,7 @@ fn msg(role: &str, content: &str) -> ChatMessage {
 
 async fn chat(client: &Client, state: &AuthState, device_id: &str, model: &str, messages: Vec<ChatMessage>, cancel: CancellationToken) -> Vec<ChatEvent> {
     let mut events = Vec::new();
-    send_chat(client, state, device_id, model, &messages, &cancel, &mut |e| events.push(e)).await;
+    send_chat(client, state, device_id, model, None, &messages, &cancel, &mut |e| events.push(e)).await;
     events
 }
 
@@ -225,7 +225,7 @@ async fn e2e_chat_persisted() {
         let (db, me, id, text) = (db.clone(), me.clone(), conv.id.clone(), text.map(String::from));
         async move {
             let mut events = Vec::new();
-            send_persisted(c, s, &db, d, me, id, "gpt-e2e", text, &cancel, &mut |e| events.push(e)).await.unwrap();
+            send_persisted(c, s, &db, d, me, id, "gpt-e2e", None, text, &cancel, &mut |e| events.push(e)).await.unwrap();
             events
         }
     };

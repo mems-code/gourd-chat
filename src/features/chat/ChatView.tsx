@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { errorMessage } from "@/lib/ipc";
 import { useChat } from "@/stores/chat";
 import { useModels } from "@/stores/models";
+import { EffortPicker } from "./EffortPicker";
 import { MessageItem } from "./MessageItem";
 import { ModelPicker } from "./ModelPicker";
 
@@ -177,6 +178,7 @@ export function ChatView() {
     <div className="flex h-full min-w-0 flex-1 flex-col">
       <header className="flex items-center gap-2 border-b border-border px-4 py-2">
         <ModelPicker />
+        <EffortPicker />
       </header>
       {models.error && (
         <div className="flex items-start gap-1.5 border-b border-border bg-destructive/5 px-4 py-2 text-sm text-destructive">

@@ -149,23 +149,31 @@ struct Usage {
     completion_tokens: u64,
 }
 
-/// 发送一次流式请求，把增量通过 `emit` 推出去。
+/// 前端可选的思考档位，原样作为 OpenAI 格式的 `reasoning_effort` 发给 new-api
+pub const EFFORTS: [&str; 5] = ["low", "medium", "high", "xhigh", "max"];
+
+/// 发送一次流式请求，把增量通过 `emit` 推出去。`effort` 为 None 时请求里没有 `reasoning_effort`。
 /// 返回 Ok 时已经发出了 Done 或 Stopped；返回 Err 时没有发出结束事件，由调用方决定重试还是上报。
+#[allow(clippy::too_many_arguments)]
 pub async fn stream(
     client: &Client,
     origin: &str,
     key: &str,
     model: &str,
+    effort: Option<&str>,
     messages: &[ChatMessage],
     cancel: &CancellationToken,
     emit: &mut (dyn FnMut(ChatEvent) + Send),
 ) -> Result<(), ChatFailure> {
-    let body = json!({
+    let mut body = json!({
         "model": model,
         "stream": true,
         "stream_options": {"include_usage": true},
         "messages": messages,
     });
+    if let Some(effort) = effort {
+        body["reasoning_effort"] = effort.into();
+    }
     let req = client
         .post(format!("{origin}/v1/chat/completions"))
         .header(AUTHORIZATION, format!("Bearer {key}"))
@@ -234,22 +242,42 @@ mod tests {
     use super::*;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::TcpListener;
+    use tokio::sync::oneshot;
 
-    /// 本机假服务器：读完请求头后按片段写回响应，每段之间停 `gap`，写完后保持连接 `hold`
-    async fn mock(parts: Vec<String>, gap: Duration, hold: Duration) -> String {
+    /// 本机假服务器：按 Content-Length 读完请求，把 JSON 请求体交给测试，再按片段写回响应，
+    /// 每段之间停 `gap`，写完后保持连接 `hold`
+    async fn mock(parts: Vec<String>, gap: Duration, hold: Duration) -> (String, oneshot::Receiver<serde_json::Value>) {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
+        let (tx, rx) = oneshot::channel();
         tokio::spawn(async move {
             let (mut sock, _) = listener.accept().await.unwrap();
             let mut buf = vec![0u8; 64 * 1024];
             let mut got = Vec::new();
-            while !got.windows(4).any(|w| w == b"\r\n\r\n") {
+            let head_end = loop {
+                if let Some(p) = got.windows(4).position(|w| w == b"\r\n\r\n") {
+                    break p + 4;
+                }
+                let n = sock.read(&mut buf).await.unwrap();
+                if n == 0 {
+                    return;
+                }
+                got.extend_from_slice(&buf[..n]);
+            };
+            let head = String::from_utf8_lossy(&got[..head_end]).to_ascii_lowercase();
+            let len: usize = head
+                .lines()
+                .find_map(|l| l.strip_prefix("content-length:"))
+                .and_then(|v| v.trim().parse().ok())
+                .unwrap_or(0);
+            while got.len() < head_end + len {
                 let n = sock.read(&mut buf).await.unwrap();
                 if n == 0 {
                     return;
                 }
                 got.extend_from_slice(&buf[..n]);
             }
+            let _ = tx.send(serde_json::from_slice(&got[head_end..head_end + len]).unwrap_or_default());
             for p in parts {
                 if sock.write_all(p.as_bytes()).await.is_err() {
                     return;
@@ -259,7 +287,7 @@ mod tests {
             }
             tokio::time::sleep(hold).await;
         });
-        format!("http://{addr}")
+        (format!("http://{addr}"), rx)
     }
 
     fn sse_head() -> String {
@@ -270,12 +298,25 @@ mod tests {
         format!("data: {v}\n\n")
     }
 
-    async fn run(origin: &str, cancel: &CancellationToken) -> (Vec<ChatEvent>, Result<(), ChatFailure>) {
+    async fn run(origin: &str, effort: Option<&str>, cancel: &CancellationToken) -> (Vec<ChatEvent>, Result<(), ChatFailure>) {
         let client = crate::http::build_client();
         let mut events = Vec::new();
         let msgs = [ChatMessage { role: "user".into(), content: "hi".into() }];
-        let r = stream(&client, origin, "sk-test", "gpt-x", &msgs, cancel, &mut |e| events.push(e)).await;
+        let r = stream(&client, origin, "sk-test", "gpt-x", effort, &msgs, cancel, &mut |e| events.push(e)).await;
         (events, r)
+    }
+
+    #[tokio::test]
+    async fn reasoning_effort_only_when_chosen() {
+        for (effort, want) in [(Some("max"), Some(json!("max"))), (None, None)] {
+            let parts = vec![sse_head(), data(json!({"choices":[{"delta":{},"finish_reason":"stop"}]})), "data: [DONE]\n\n".into()];
+            let (origin, body) = mock(parts, Duration::ZERO, Duration::ZERO).await;
+            run(&origin, effort, &CancellationToken::new()).await.1.unwrap();
+            let body = body.await.unwrap();
+            // 先确认读到的是完整请求体，否则"没有这个键"会白白成立
+            assert_eq!(body["model"], "gpt-x", "{body}");
+            assert_eq!(body.get("reasoning_effort").cloned(), want, "{body}");
+        }
     }
 
     #[tokio::test]
@@ -290,8 +331,8 @@ mod tests {
             data(json!({"choices":[],"usage":{"prompt_tokens":3,"completion_tokens":5}})),
             "data: [DONE]\n\n".into(),
         ];
-        let origin = mock(parts, Duration::from_millis(5), Duration::ZERO).await;
-        let (events, r) = run(&origin, &CancellationToken::new()).await;
+        let (origin, _) = mock(parts, Duration::from_millis(5), Duration::ZERO).await;
+        let (events, r) = run(&origin, None, &CancellationToken::new()).await;
         r.unwrap();
         assert_eq!(
             events,
@@ -309,14 +350,14 @@ mod tests {
     #[tokio::test]
     async fn cancel_keeps_received_text() {
         let parts = vec![sse_head(), data(json!({"choices":[{"delta":{"content":"部分"}}]}))];
-        let origin = mock(parts, Duration::ZERO, Duration::from_secs(30)).await;
+        let (origin, _) = mock(parts, Duration::ZERO, Duration::from_secs(30)).await;
         let cancel = CancellationToken::new();
         let c2 = cancel.clone();
         tokio::spawn(async move {
             tokio::time::sleep(Duration::from_millis(300)).await;
             c2.cancel();
         });
-        let (events, r) = tokio::time::timeout(Duration::from_secs(5), run(&origin, &cancel)).await.unwrap();
+        let (events, r) = tokio::time::timeout(Duration::from_secs(5), run(&origin, None, &cancel)).await.unwrap();
         r.unwrap();
         assert_eq!(events, vec![ChatEvent::Delta { text: "部分".into() }, ChatEvent::Stopped]);
     }
@@ -324,8 +365,8 @@ mod tests {
     #[tokio::test]
     async fn eof_without_finish_is_network_error() {
         let parts = vec![sse_head(), data(json!({"choices":[{"delta":{"content":"半"}}]}))];
-        let origin = mock(parts, Duration::ZERO, Duration::ZERO).await;
-        let (events, r) = run(&origin, &CancellationToken::new()).await;
+        let (origin, _) = mock(parts, Duration::ZERO, Duration::ZERO).await;
+        let (events, r) = run(&origin, None, &CancellationToken::new()).await;
         assert_eq!(events, vec![ChatEvent::Delta { text: "半".into() }]);
         assert_eq!(r.unwrap_err().kind, ErrorKind::Network);
     }
@@ -333,8 +374,8 @@ mod tests {
     #[tokio::test]
     async fn error_inside_stream_is_upstream() {
         let parts = vec![sse_head(), data(json!({"error":{"message":"upstream overloaded","type":"x"}}))];
-        let origin = mock(parts, Duration::ZERO, Duration::ZERO).await;
-        let (_, r) = run(&origin, &CancellationToken::new()).await;
+        let (origin, _) = mock(parts, Duration::ZERO, Duration::ZERO).await;
+        let (_, r) = run(&origin, None, &CancellationToken::new()).await;
         assert_eq!(r.unwrap_err(), ChatFailure::new(ErrorKind::Upstream, "upstream overloaded"));
     }
 
@@ -345,8 +386,8 @@ mod tests {
             "HTTP/1.1 403 Forbidden\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
             body.len()
         );
-        let origin = mock(vec![resp], Duration::ZERO, Duration::ZERO).await;
-        let (events, r) = run(&origin, &CancellationToken::new()).await;
+        let (origin, _) = mock(vec![resp], Duration::ZERO, Duration::ZERO).await;
+        let (events, r) = run(&origin, None, &CancellationToken::new()).await;
         assert!(events.is_empty());
         let f = r.unwrap_err();
         assert_eq!(f.kind, ErrorKind::QuotaInsufficient);

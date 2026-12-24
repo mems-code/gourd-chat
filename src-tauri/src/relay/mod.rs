@@ -39,11 +39,13 @@ pub async fn refresh_models(client: &Client, auth: &AuthState, db: &Db, device_i
 
 /// 发送一次聊天。所有结果都通过 `emit` 推出，最后一定有一个 Done、Stopped 或 Error。
 /// 设备令牌被拒绝（401）时重新准备一次令牌再试；401 只会出现在流开始之前，不会重复输出内容。
+#[allow(clippy::too_many_arguments)]
 pub async fn send_chat(
     client: &Client,
     auth: &AuthState,
     device_id: &str,
     model: &str,
+    effort: Option<&str>,
     messages: &[ChatMessage],
     cancel: &CancellationToken,
     emit: &mut (dyn FnMut(ChatEvent) + Send),
@@ -53,7 +55,7 @@ pub async fn send_chat(
         let mut retried = false;
         loop {
             let key = token::prepare(client, auth, device_id).await?;
-            match chat::stream(client, &origin, &key.key, model, messages, cancel, emit).await {
+            match chat::stream(client, &origin, &key.key, model, effort, messages, cancel, emit).await {
                 Err(f) if f.kind == ErrorKind::TokenInvalid && !retried => {
                     retried = true;
                     token::invalidate(auth).await?;
@@ -89,6 +91,7 @@ pub async fn send_persisted(
     owner: Owner,
     conversation_id: String,
     model: &str,
+    effort: Option<&str>,
     text: Option<String>,
     cancel: &CancellationToken,
     out: &mut (dyn FnMut(ChatEvent) + Send),
@@ -127,7 +130,7 @@ pub async fn send_persisted(
                 });
             }
         };
-        send_chat(client, auth, device_id, model, &begin.history, cancel, &mut emit).await;
+        send_chat(client, auth, device_id, model, effort, &begin.history, cancel, &mut emit).await;
     }
     let terminal = terminal.unwrap_or(ChatEvent::Error { kind: ErrorKind::Network, message: "连接意外中断".into() });
     let (status, error) = match &terminal {

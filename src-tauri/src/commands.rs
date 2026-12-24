@@ -13,7 +13,7 @@ use crate::auth::{AuthState, User, session};
 use crate::config;
 use crate::db::{Conversation, Db, Owner, StoredMessage};
 use crate::error::{AppError, AppResult};
-use crate::relay::chat::ChatEvent;
+use crate::relay::chat::{ChatEvent, EFFORTS};
 use crate::relay::{self, models::ModelInfo};
 
 pub struct AppState {
@@ -175,13 +175,16 @@ async fn owner(state: &AppState) -> AppResult<Owner> {
 /// 流式聊天（设计文档 7.1、7.2、8）。`text` 是新的用户消息，为空表示对会话最后一条用户消息重新生成。
 /// 历史从本地数据库读，消息由这里写入；结果全部通过 `on_event` 推送，第一个事件是 Started，
 /// 结束事件在最终内容写库之后才发出，生成结束后命令才返回。
+/// `effort` 为空时请求里不带思考档位；模型支持哪些档位只由前端判断，这里只校验取值。
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 pub async fn chat_send(
     app: AppHandle,
     state: State<'_, AppState>,
     request_id: String,
     conversation_id: String,
     model: String,
+    effort: Option<String>,
     text: Option<String>,
     on_event: Channel<ChatEvent>,
 ) -> AppResult<()> {
@@ -190,6 +193,9 @@ pub async fn chat_send(
     }
     if model.trim().is_empty() {
         return Err(AppError::InvalidInput("没有选择模型".into()));
+    }
+    if effort.as_deref().is_some_and(|e| !EFFORTS.contains(&e)) {
+        return Err(AppError::InvalidInput("无效的思考档位".into()));
     }
     if text.as_ref().is_some_and(|t| t.trim().is_empty()) {
         return Err(AppError::InvalidInput("消息不能为空".into()));
@@ -218,6 +224,7 @@ pub async fn chat_send(
         owner,
         conversation_id,
         &model,
+        effort.as_deref(),
         text,
         &cancel,
         &mut emit,
