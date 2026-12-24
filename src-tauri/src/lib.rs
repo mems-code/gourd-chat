@@ -46,6 +46,13 @@ pub fn run() {
             commands::open_external,
             commands::chat_send,
             commands::chat_cancel,
+            commands::conv_list,
+            commands::conv_create,
+            commands::conv_rename,
+            commands::conv_set_model,
+            commands::conv_delete,
+            commands::msg_list,
+            commands::msg_delete,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

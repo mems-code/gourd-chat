@@ -200,3 +200,101 @@ async fn e2e_chat_stream_cancel_and_quota() {
     secrets::delete_relay_key(&origin, user.id).unwrap();
     session::logout(c, s, &origin).await.unwrap();
 }
+
+/// M4：带本地存储的聊天。历史从数据库取，回答写回数据库
+#[tokio::test(flavor = "multi_thread")]
+#[ignore]
+async fn e2e_chat_persisted() {
+    use crate::db::{Db, Owner, Part};
+    use super::send_persisted;
+
+    fake_upstream("127.0.0.1:3399").await;
+    let origin = env("GOURDCHAT_E2E_SERVER");
+    secrets::init_store().unwrap();
+    let client = http::build_client();
+    let state = AuthState::default();
+    let user = desktop_login(&client, &state, &origin, Browser::Confirm).await.0.unwrap();
+    secrets::delete_relay_key(&origin, user.id).unwrap();
+    let device = uuid::Uuid::now_v7().to_string();
+    let (c, s, d) = (&client, &state, device.as_str());
+    let db = Db::open_in_memory().unwrap();
+    let me = Owner { origin: origin.clone(), user_id: user.id };
+    let conv = db.conv_create(me.clone(), None).await.unwrap();
+
+    let send = |text: Option<&str>, cancel: CancellationToken| {
+        let (db, me, id, text) = (db.clone(), me.clone(), conv.id.clone(), text.map(String::from));
+        async move {
+            let mut events = Vec::new();
+            send_persisted(c, s, &db, d, me, id, "gpt-e2e", text, &cancel, &mut |e| events.push(e)).await.unwrap();
+            events
+        }
+    };
+    let text_of = |events: &[ChatEvent]| summarize(&events[1..]);
+
+    let first = send(Some("你好"), CancellationToken::new()).await;
+    assert!(matches!(&first[0], ChatEvent::Started { user_message_id: Some(_), title_changed: true, .. }), "{first:?}");
+    assert_eq!(text_of(&first).0, "第 1 轮：你好");
+    // 第二轮的历史来自数据库
+    let second = send(Some("再见"), CancellationToken::new()).await;
+    assert_eq!(text_of(&second).0, "第 2 轮：再见", "{second:?}");
+    // 重新生成：删掉最后的回答，不带新消息
+    let last_id = db.msg_list(me.clone(), conv.id.clone()).await.unwrap().last().unwrap().id.clone();
+    db.msg_delete(me.clone(), last_id).await.unwrap();
+    let regen = send(None, CancellationToken::new()).await;
+    assert!(matches!(&regen[0], ChatEvent::Started { user_message_id: None, title_changed: false, .. }));
+    assert_eq!(text_of(&regen).0, "第 2 轮：再见");
+
+    // 停止生成：已收到的内容写进数据库，状态 stopped
+    let cancel = CancellationToken::new();
+    let trigger = cancel.clone();
+    tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(2500)).await;
+        trigger.cancel();
+    });
+    let slow = send(Some("慢"), cancel).await;
+    let (partial, _, last) = text_of(&slow);
+    assert_eq!(last, ChatEvent::Stopped);
+
+    // 余额不足：错误写进数据库
+    set_user_quota(c, &origin, user.id, 0).await;
+    let broke = send(Some("你好"), CancellationToken::new()).await;
+    set_user_quota(c, &origin, user.id, 50_000_000).await;
+    assert!(matches!(broke.last(), Some(ChatEvent::Error { kind: ErrorKind::QuotaInsufficient, .. })), "{broke:?}");
+
+    let msgs = db.msg_list(me.clone(), conv.id.clone()).await.unwrap();
+    let summary: Vec<_> = msgs.iter().map(|m| (m.role.as_str(), m.status.as_str())).collect();
+    assert_eq!(
+        summary,
+        [
+            ("user", "complete"),
+            ("assistant", "complete"),
+            ("user", "complete"),
+            ("assistant", "complete"),
+            ("user", "complete"),
+            ("assistant", "stopped"),
+            ("user", "complete"),
+            ("assistant", "error"),
+        ]
+    );
+    assert_eq!(
+        msgs[1].parts,
+        vec![Part::Reasoning { text: "想一想".into() }, Part::Text { text: "第 1 轮：你好".into() }]
+    );
+    assert!(msgs[1].usage.is_some());
+    assert_eq!(msgs[1].model_id.as_deref(), Some("gpt-e2e"));
+    assert_eq!(msgs[5].parts, vec![Part::Text { text: partial.clone() }]);
+    assert!(partial.starts_with("0 1 "), "{partial}");
+    assert_eq!(msgs[7].error.as_ref().unwrap().kind, "quota_insufficient");
+    assert_eq!(db.conv_list(me.clone(), None).await.unwrap()[0].title, "你好");
+
+    let key = token::prepare(c, s, d).await.unwrap();
+    let web_token = web_login(c, &origin).await;
+    client
+        .delete(format!("{origin}/api/token/{}", key.token_id))
+        .header(AUTHORIZATION, format!("Bearer {web_token}"))
+        .send()
+        .await
+        .unwrap();
+    secrets::delete_relay_key(&origin, user.id).unwrap();
+    session::logout(c, s, &origin).await.unwrap();
+}

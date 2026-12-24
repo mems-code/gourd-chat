@@ -1,6 +1,8 @@
 import { create } from "zustand";
-import { errorMessage, ipc, isAppError, type ChatErrorKind, type ChatEvent, type ChatMessage } from "@/lib/ipc";
+import { errorMessage, ipc, isAppError, type ChatErrorKind, type ChatEvent, type StoredMessage } from "@/lib/ipc";
 import { signOut } from "@/stores/session";
+import { useAuth } from "@/stores/auth";
+import { useConversations } from "@/stores/conversations";
 import { useModels } from "@/stores/models";
 
 export type MsgStatus = "streaming" | "complete" | "stopped" | "error";
@@ -24,45 +26,89 @@ export interface Msg {
 }
 
 interface ChatStore {
-  /** M3 只在内存里保存当前对话，M4 改为 SQLite 持久化 */
+  /** 当前会话。null 表示还没发消息的新对话，发第一条消息时才建会话 */
+  conversationId: string | null;
   messages: Msg[];
-  /** 正在生成的请求 ID */
-  activeRequest: string | null;
-  send: (text: string, model: string) => void;
+  loading: boolean;
+  loadError: string | null;
+  /** 正在生成的请求。同一时间只有一个 */
+  active: { requestId: string; conversationId: string } | null;
+  /** 打开会话，null 为新对话 */
+  open: (id: string | null) => Promise<void>;
+  /** 消息写库成功后 resolve；没写进去就失败时 reject，输入框据此还原文字 */
+  send: (text: string, model: string) => Promise<void>;
   stop: () => void;
-  /** 删除这条助手消息（及之后的消息），用当前模型重新请求 */
-  regenerate: (id: string, model: string) => void;
-  clear: () => void;
+  /** 删除最后这条助手消息，用当前模型重新请求 */
+  regenerate: (id: string, model: string) => Promise<void>;
+  reset: () => void;
 }
 
-/** 发给模型的历史：去掉出错的回答和空回答，停止生成的部分回答保留 */
-function toHistory(messages: Msg[]): ChatMessage[] {
-  return messages
-    .filter((m) => m.role === "user" || ((m.status === "complete" || m.status === "stopped") && m.content.trim()))
-    .map((m) => ({ role: m.role, content: m.content }));
+function fromStored(m: StoredMessage): Msg {
+  const pick = (type: "text" | "reasoning") =>
+    m.parts
+      .filter((p) => p.type === type)
+      .map((p) => p.text)
+      .join("");
+  return {
+    id: m.id,
+    role: m.role,
+    content: pick("text"),
+    reasoning: pick("reasoning"),
+    model: m.model_id ?? undefined,
+    status: m.status,
+    error: m.error ? { kind: m.error.kind as ChatErrorKind, message: m.error.message } : undefined,
+    usage: m.usage ?? undefined,
+  };
+}
+
+function placeholder(role: Msg["role"], content: string, model?: string): Msg {
+  return {
+    id: `tmp-${crypto.randomUUID()}`,
+    role,
+    content,
+    reasoning: "",
+    model,
+    status: role === "user" ? "complete" : "streaming",
+  };
 }
 
 export const useChat = create<ChatStore>((set, get) => {
-  const update = (id: string, f: (m: Msg) => Msg) =>
+  /** 只改当前打开的会话里的消息；切到别的会话后事件照收，回答由 Rust 继续写库 */
+  const update = (conversationId: string, id: string, f: (m: Msg) => Msg) => {
+    if (get().conversationId !== conversationId) return;
     set((s) => ({ messages: s.messages.map((m) => (m.id === id ? f(m) : m)) }));
+  };
 
-  function run(assistantId: string, model: string, history: ChatMessage[]) {
+  async function load(id: string) {
+    const messages = (await ipc.msgList(id)).map(fromStored);
+    if (get().conversationId === id) set({ messages, loading: false, loadError: null });
+  }
+
+  /** 发起一次生成。界面上已经放好了占位消息 */
+  function run(conversationId: string, model: string, text: string | null, userTmp: string | null, assistantTmp: string) {
     const requestId = crypto.randomUUID();
-    set({ activeRequest: requestId });
+    set({ active: { requestId, conversationId } });
 
-    // 增量先进缓冲区，每帧最多更新一次状态（设计文档 7.2）
-    let text = "";
-    let reasoning = "";
+    let assistantId = assistantTmp;
+    // 累计全文，每帧最多更新一次状态（设计文档 7.2）。用全文覆盖而不是追加，
+    // 切走再切回来时，从数据库读到的部分内容会被完整内容替换
+    let fullText = "";
+    let fullReasoning = "";
     let frame = 0;
+    let started = false;
     let finished = false;
+    let resolveStart!: () => void;
+    let rejectStart!: (e: unknown) => void;
+    const startPromise = new Promise<void>((res, rej) => {
+      resolveStart = res;
+      rejectStart = rej;
+    });
+
     const flush = () => {
       frame = 0;
-      if (!text && !reasoning) return;
-      const t = text;
-      const r = reasoning;
-      text = "";
-      reasoning = "";
-      update(assistantId, (m) => ({ ...m, content: m.content + t, reasoning: m.reasoning + r }));
+      const t = fullText;
+      const r = fullReasoning;
+      update(conversationId, assistantId, (m) => ({ ...m, content: t, reasoning: r }));
     };
     const schedule = () => {
       if (!frame) frame = requestAnimationFrame(flush);
@@ -72,23 +118,41 @@ export const useChat = create<ChatStore>((set, get) => {
       finished = true;
       if (frame) cancelAnimationFrame(frame);
       flush();
-      update(assistantId, (m) => ({ ...m, ...patch }));
-      if (get().activeRequest === requestId) set({ activeRequest: null });
+      update(conversationId, assistantId, (m) => ({ ...m, ...patch }));
+      if (get().active?.requestId === requestId) set({ active: null });
+      void useAuth.getState().refreshUser();
       if (patch.error) void afterError(patch.error);
     };
 
     const onEvent = (e: ChatEvent) => {
       switch (e.type) {
+        case "started":
+          started = true;
+          if (get().conversationId === conversationId) {
+            set((s) => ({
+              messages: s.messages.map((m) =>
+                m.id === assistantTmp
+                  ? { ...m, id: e.assistant_message_id }
+                  : m.id === userTmp && e.user_message_id
+                    ? { ...m, id: e.user_message_id }
+                    : m,
+              ),
+            }));
+          }
+          assistantId = e.assistant_message_id;
+          void useConversations.getState().load();
+          resolveStart();
+          break;
         case "reasoning":
-          reasoning += e.text;
+          fullReasoning += e.text;
           schedule();
           break;
         case "delta":
-          text += e.text;
+          fullText += e.text;
           schedule();
           break;
         case "usage":
-          update(assistantId, (m) => ({ ...m, usage: { prompt: e.prompt, completion: e.completion } }));
+          update(conversationId, assistantId, (m) => ({ ...m, usage: { prompt: e.prompt, completion: e.completion } }));
           break;
         case "done":
           finish({ status: "complete" });
@@ -103,58 +167,87 @@ export const useChat = create<ChatStore>((set, get) => {
     };
 
     ipc
-      .chatSend(requestId, model, history, onEvent)
+      .chatSend(requestId, conversationId, model, text, onEvent)
       .then(() => {
-        // 正常情况下结束事件已经到了；万一丢失，不让消息一直停在"生成中"
-        setTimeout(() => finish({ status: "error", error: { kind: "network", message: "连接意外中断" } }), 1000);
+        // 正常情况下结束事件已经到了；万一丢失，按数据库里的最终状态显示
+        setTimeout(() => {
+          if (finished) return;
+          finished = true;
+          if (get().active?.requestId === requestId) set({ active: null });
+          if (get().conversationId === conversationId) void load(conversationId).catch(() => {});
+        }, 1000);
       })
       .catch((e) => {
+        finished = true;
+        if (frame) cancelAnimationFrame(frame);
+        if (get().active?.requestId === requestId) set({ active: null });
+        if (!started) {
+          // 什么都没写进数据库：撤掉占位消息
+          if (get().conversationId === conversationId) {
+            set((s) => ({ messages: s.messages.filter((m) => m.id !== userTmp && m.id !== assistantTmp) }));
+          }
+          rejectStart(e);
+          return;
+        }
         const kind = isAppError(e) && e.kind === "invalid_input" ? "invalid_input" : "internal";
-        finish({ status: "error", error: { kind, message: errorMessage(e) } });
+        update(conversationId, assistantId, (m) => ({ ...m, status: "error", error: { kind, message: errorMessage(e) } }));
       });
+    return startPromise;
   }
 
   return {
+    conversationId: null,
     messages: [],
-    activeRequest: null,
-    send: (text, model) => {
-      if (get().activeRequest) return;
-      const user: Msg = { id: crypto.randomUUID(), role: "user", content: text, reasoning: "", status: "complete" };
-      const assistant: Msg = {
-        id: crypto.randomUUID(),
-        role: "assistant",
-        content: "",
-        reasoning: "",
-        model,
-        status: "streaming",
-      };
-      const messages = [...get().messages, user];
-      set({ messages: [...messages, assistant] });
-      run(assistant.id, model, toHistory(messages));
+    loading: false,
+    loadError: null,
+    active: null,
+    open: async (id) => {
+      if (id === get().conversationId && !get().loadError) return;
+      set({ conversationId: id, messages: [], loadError: null, loading: id !== null });
+      if (!id) return;
+      const conv = useConversations.getState().items.find((c) => c.id === id);
+      const models = useModels.getState();
+      if (conv?.model_id && models.ids.includes(conv.model_id)) models.select(conv.model_id);
+      try {
+        await load(id);
+      } catch (e) {
+        if (get().conversationId === id) set({ loading: false, loadError: errorMessage(e) });
+      }
+    },
+    send: async (text, model) => {
+      if (get().active) throw new Error("正在生成回答，请稍候");
+      let conversationId = get().conversationId;
+      if (!conversationId) {
+        const conv = await ipc.convCreate(model);
+        useConversations.getState().upsert(conv);
+        conversationId = conv.id;
+        set({ conversationId, messages: [], loading: false, loadError: null });
+      }
+      const user = placeholder("user", text);
+      const assistant = placeholder("assistant", "", model);
+      set((s) => ({ messages: [...s.messages, user, assistant] }));
+      await run(conversationId, model, text, user.id, assistant.id);
     },
     stop: () => {
-      const id = get().activeRequest;
-      if (id) void ipc.chatCancel(id);
+      const a = get().active;
+      if (a) void ipc.chatCancel(a.requestId);
     },
-    regenerate: (id, model) => {
-      if (get().activeRequest) return;
-      const index = get().messages.findIndex((m) => m.id === id);
-      if (index < 0) return;
-      const before = get().messages.slice(0, index);
-      const assistant: Msg = {
-        id: crypto.randomUUID(),
-        role: "assistant",
-        content: "",
-        reasoning: "",
-        model,
-        status: "streaming",
-      };
-      set({ messages: [...before, assistant] });
-      run(assistant.id, model, toHistory(before));
+    regenerate: async (id, model) => {
+      const conversationId = get().conversationId;
+      if (get().active || !conversationId || id.startsWith("tmp-")) return;
+      try {
+        await ipc.msgDelete(id);
+      } catch {
+        await load(conversationId).catch(() => {});
+        return;
+      }
+      const assistant = placeholder("assistant", "", model);
+      set((s) => ({ messages: [...s.messages.filter((m) => m.id !== id), assistant] }));
+      await run(conversationId, model, null, null, assistant.id).catch(() => load(conversationId).catch(() => {}));
     },
-    clear: () => {
+    reset: () => {
       get().stop();
-      set({ messages: [], activeRequest: null });
+      set({ conversationId: null, messages: [], loading: false, loadError: null, active: null });
     },
   };
 });

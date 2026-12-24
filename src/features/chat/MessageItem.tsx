@@ -47,7 +47,7 @@ function ErrorBox({ msg, canRetry }: { msg: Msg; canRetry: boolean }) {
         </Button>
       )}
       {retryable && selected && (
-        <Button size="sm" variant="outline" onClick={() => regenerate(msg.id, selected)}>
+        <Button size="sm" variant="outline" onClick={() => void regenerate(msg.id, selected)}>
           <RotateCcw />
           重试
         </Button>
@@ -58,7 +58,7 @@ function ErrorBox({ msg, canRetry }: { msg: Msg; canRetry: boolean }) {
 
 export const MessageItem = memo(function MessageItem({ msg, isLast }: { msg: Msg; isLast: boolean }) {
   const regenerate = useChat((s) => s.regenerate);
-  const busy = useChat((s) => s.activeRequest !== null);
+  const busy = useChat((s) => s.active !== null);
   const selected = useModels((s) => s.selected);
 
   if (msg.role === "user") {
@@ -96,7 +96,7 @@ export const MessageItem = memo(function MessageItem({ msg, isLast }: { msg: Msg
               title="重新生成"
               aria-label="重新生成"
               disabled={busy}
-              onClick={() => regenerate(msg.id, selected)}
+              onClick={() => void regenerate(msg.id, selected)}
               className="rounded-md p-1 hover:bg-muted hover:text-foreground disabled:opacity-50"
             >
               <RotateCcw className="size-3.5" />

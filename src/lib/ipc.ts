@@ -48,6 +48,7 @@ export interface ServerStatus {
   quota_display_type: string;
   custom_currency_symbol: string;
   custom_currency_exchange_rate: number;
+  usd_exchange_rate: number;
 }
 
 export interface ModelInfo {
@@ -55,9 +56,26 @@ export interface ModelInfo {
   owned_by: string;
 }
 
-export interface ChatMessage {
-  role: "system" | "user" | "assistant";
-  content: string;
+export interface Conversation {
+  id: string;
+  title: string;
+  model_id: string | null;
+  created_at: number;
+  updated_at: number;
+}
+
+export type Part = { type: "reasoning"; text: string } | { type: "text"; text: string };
+
+/** 本地数据库里的消息（设计文档 8） */
+export interface StoredMessage {
+  id: string;
+  role: "user" | "assistant";
+  parts: Part[];
+  model_id: string | null;
+  status: "streaming" | "complete" | "stopped" | "error";
+  error: { kind: string; message: string } | null;
+  usage: { prompt: number; completion: number } | null;
+  created_at: number;
 }
 
 /** 聊天错误分类（设计文档 7.3），和 Rust relay::chat::ErrorKind 一一对应 */
@@ -72,8 +90,9 @@ export type ChatErrorKind =
   | "unauthenticated"
   | "internal";
 
-/** 每次请求以 done、stopped、error 之一结束 */
+/** 第一个事件是 started（消息已写库）；每次请求以 done、stopped、error 之一结束 */
 export type ChatEvent =
+  | { type: "started"; user_message_id: string | null; assistant_message_id: string; title_changed: boolean }
   | { type: "reasoning"; text: string }
   | { type: "delta"; text: string }
   | { type: "usage"; prompt: number; completion: number }
@@ -99,11 +118,25 @@ export const ipc = {
   openWeb: (path: string) => invoke<void>("open_web", { path }),
   /** 用系统浏览器打开消息里的链接，只接受 http(s) */
   openExternal: (url: string) => invoke<void>("open_external", { url }),
-  /** 流式聊天：事件走 onEvent，生成结束后 Promise 才完成 */
-  chatSend: (requestId: string, model: string, messages: ChatMessage[], onEvent: (e: ChatEvent) => void) => {
+  /** 流式聊天：text 为 null 表示对最后一条用户消息重新生成。事件走 onEvent，生成结束后 Promise 才完成 */
+  chatSend: (
+    requestId: string,
+    conversationId: string,
+    model: string,
+    text: string | null,
+    onEvent: (e: ChatEvent) => void,
+  ) => {
     const channel = new Channel<ChatEvent>();
     channel.onmessage = onEvent;
-    return invoke<void>("chat_send", { requestId, model, messages, onEvent: channel });
+    return invoke<void>("chat_send", { requestId, conversationId, model, text, onEvent: channel });
   },
   chatCancel: (requestId: string) => invoke<void>("chat_cancel", { requestId }),
+  /** 当前账号的会话，keyword 只匹配标题 */
+  convList: (keyword?: string) => invoke<Conversation[]>("conv_list", { keyword: keyword || null }),
+  convCreate: (modelId: string | null) => invoke<Conversation>("conv_create", { modelId }),
+  convRename: (id: string, title: string) => invoke<void>("conv_rename", { id, title }),
+  convSetModel: (id: string, modelId: string) => invoke<void>("conv_set_model", { id, modelId }),
+  convDelete: (id: string) => invoke<void>("conv_delete", { id }),
+  msgList: (conversationId: string) => invoke<StoredMessage[]>("msg_list", { conversationId }),
+  msgDelete: (id: string) => invoke<void>("msg_delete", { id }),
 };

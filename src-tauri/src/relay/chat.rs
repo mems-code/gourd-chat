@@ -24,7 +24,7 @@ pub struct ChatMessage {
     pub content: String,
 }
 
-#[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum ErrorKind {
     TokenInvalid,
@@ -42,6 +42,8 @@ pub enum ErrorKind {
 #[derive(Debug, Clone, Serialize, PartialEq)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum ChatEvent {
+    /// 消息已写入本地数据库，第一个事件（M4）
+    Started { user_message_id: Option<String>, assistant_message_id: String, title_changed: bool },
     Reasoning { text: String },
     Delta { text: String },
     Usage { prompt: u64, completion: u64 },

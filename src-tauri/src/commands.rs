@@ -11,9 +11,9 @@ use tauri_plugin_opener::OpenerExt;
 use crate::auth::login::{self, ServerStatus};
 use crate::auth::{AuthState, User, session};
 use crate::config;
-use crate::db::Db;
+use crate::db::{Conversation, Db, Owner, StoredMessage};
 use crate::error::{AppError, AppResult};
-use crate::relay::chat::{ChatEvent, ChatMessage};
+use crate::relay::chat::ChatEvent;
 use crate::relay::{self, models::ModelInfo};
 
 pub struct AppState {
@@ -166,14 +166,23 @@ pub fn open_web(app: AppHandle, path: String) -> AppResult<()> {
         .map_err(|e| AppError::Internal(e.to_string()))
 }
 
-/// 流式聊天（设计文档 7.1、7.2）。结果全部通过 `on_event` 推送，生成结束后命令才返回。
+/// 当前登录账号，会话数据按它隔离
+async fn owner(state: &AppState) -> AppResult<Owner> {
+    let (origin, user_id) = session::current(&state.auth).await?;
+    Ok(Owner { origin, user_id })
+}
+
+/// 流式聊天（设计文档 7.1、7.2、8）。`text` 是新的用户消息，为空表示对会话最后一条用户消息重新生成。
+/// 历史从本地数据库读，消息由这里写入；结果全部通过 `on_event` 推送，第一个事件是 Started，
+/// 结束事件在最终内容写库之后才发出，生成结束后命令才返回。
 #[tauri::command]
 pub async fn chat_send(
     app: AppHandle,
     state: State<'_, AppState>,
     request_id: String,
+    conversation_id: String,
     model: String,
-    messages: Vec<ChatMessage>,
+    text: Option<String>,
     on_event: Channel<ChatEvent>,
 ) -> AppResult<()> {
     if request_id.is_empty() || request_id.len() > 64 {
@@ -182,10 +191,11 @@ pub async fn chat_send(
     if model.trim().is_empty() {
         return Err(AppError::InvalidInput("没有选择模型".into()));
     }
-    if messages.is_empty() || messages.iter().any(|m| !matches!(m.role.as_str(), "system" | "user" | "assistant")) {
-        return Err(AppError::InvalidInput("消息格式不正确".into()));
+    if text.as_ref().is_some_and(|t| t.trim().is_empty()) {
+        return Err(AppError::InvalidInput("消息不能为空".into()));
     }
     let device_id = config::device_id(&app)?;
+    let owner = owner(&state).await?;
     let cancel = CancellationToken::new();
     {
         let mut chats = state.chats.lock().unwrap();
@@ -194,15 +204,62 @@ pub async fn chat_send(
         }
         chats.insert(request_id.clone(), cancel.clone());
     }
-    // 前端页面关闭后 send 会失败，此时继续读完也没有意义，直接取消
     let mut emit = |e: ChatEvent| {
+        // 前端页面关闭后 send 会失败，此时继续读完也没有意义，直接取消
         if on_event.send(e).is_err() {
             cancel.cancel();
         }
     };
-    relay::send_chat(&state.client, &state.auth, &device_id, &model, &messages, &cancel, &mut emit).await;
+    let result = relay::send_persisted(
+        &state.client,
+        &state.auth,
+        &state.db,
+        &device_id,
+        owner,
+        conversation_id,
+        &model,
+        text,
+        &cancel,
+        &mut emit,
+    )
+    .await;
     state.chats.lock().unwrap().remove(&request_id);
-    Ok(())
+    result
+}
+
+#[tauri::command]
+pub async fn conv_list(state: State<'_, AppState>, keyword: Option<String>) -> AppResult<Vec<Conversation>> {
+    state.db.conv_list(owner(&state).await?, keyword).await
+}
+
+#[tauri::command]
+pub async fn conv_create(state: State<'_, AppState>, model_id: Option<String>) -> AppResult<Conversation> {
+    state.db.conv_create(owner(&state).await?, model_id).await
+}
+
+#[tauri::command]
+pub async fn conv_rename(state: State<'_, AppState>, id: String, title: String) -> AppResult<()> {
+    state.db.conv_rename(owner(&state).await?, id, title).await
+}
+
+#[tauri::command]
+pub async fn conv_set_model(state: State<'_, AppState>, id: String, model_id: String) -> AppResult<()> {
+    state.db.conv_set_model(owner(&state).await?, id, model_id).await
+}
+
+#[tauri::command]
+pub async fn conv_delete(state: State<'_, AppState>, id: String) -> AppResult<()> {
+    state.db.conv_delete(owner(&state).await?, id).await
+}
+
+#[tauri::command]
+pub async fn msg_list(state: State<'_, AppState>, conversation_id: String) -> AppResult<Vec<StoredMessage>> {
+    state.db.msg_list(owner(&state).await?, conversation_id).await
+}
+
+#[tauri::command]
+pub async fn msg_delete(state: State<'_, AppState>, id: String) -> AppResult<()> {
+    state.db.msg_delete(owner(&state).await?, id).await
 }
 
 /// 停止生成。请求已经结束时什么也不做。

@@ -42,6 +42,9 @@ pub struct ServerStatus {
     pub custom_currency_symbol: String,
     #[serde(default)]
     pub custom_currency_exchange_rate: f64,
+    /// quota_display_type=CNY 时的美元汇率
+    #[serde(default)]
+    pub usd_exchange_rate: f64,
 }
 
 pub async fn fetch_status(client: &Client, origin: &str) -> AppResult<ServerStatus> {

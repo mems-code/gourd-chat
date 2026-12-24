@@ -3,6 +3,9 @@ import { Brain, Check, ChevronDown, Image, Loader2, RefreshCw, Search } from "lu
 import { Input } from "@/components/ui/input";
 import { describeModel, groupModels } from "@/lib/models";
 import { cn } from "@/lib/utils";
+import { ipc } from "@/lib/ipc";
+import { useChat } from "@/stores/chat";
+import { useConversations } from "@/stores/conversations";
 import { useModels } from "@/stores/models";
 
 /** 模型选择器：按厂商分组，支持搜索（设计文档 6.2） */
@@ -31,6 +34,14 @@ export function ModelPicker() {
 
   function choose(id: string) {
     select(id);
+    // 记到当前会话上，下次打开这个会话时还用它
+    const conv = useChat.getState().conversationId;
+    if (conv) {
+      void ipc
+        .convSetModel(conv, id)
+        .then(() => useConversations.getState().load())
+        .catch(() => {});
+    }
     setOpen(false);
     setKeyword("");
   }
