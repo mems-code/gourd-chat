@@ -61,7 +61,7 @@ export function LoginPage() {
       <div className="w-full max-w-sm">
         <div className="mb-8 flex flex-col items-center gap-3 text-center">
           <img src={logo} alt="" className="size-16" />
-          <h1 className="text-xl font-semibold">{status?.system_name || "GourdChat"}</h1>
+          <h1 className="text-xl font-semibold">{status?.system_name || "葫芦娃"}</h1>
         </div>
 
         {showServerForm ? (
