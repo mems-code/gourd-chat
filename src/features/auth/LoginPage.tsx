@@ -4,6 +4,7 @@ import logo from "@/assets/logo.png";
 import { Button } from "@/components/ui/button";
 import { errorMessage, ipc, type ServerStatus } from "@/lib/ipc";
 import { useAuth } from "@/stores/auth";
+import { AuthBackdrop } from "./AuthBackdrop";
 import { ServerForm } from "./ServerForm";
 
 type ServerState =
@@ -56,7 +57,8 @@ export function LoginPage() {
   const showServerForm = server.state === "unset" || editingServer;
 
   return (
-    <div className="flex h-full items-center justify-center p-6">
+    <div className="gourd-auth relative isolate flex h-full items-center justify-center overflow-auto bg-background p-6">
+      <AuthBackdrop />
       <div className="w-full max-w-sm">
         <div className="mb-8 flex flex-col items-center gap-3 text-center">
           <img src={logo} alt="" className="size-16" />

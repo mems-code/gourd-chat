@@ -1,0 +1,182 @@
+/* 登录页背景（features/auth/AuthBackdrop.tsx）。米白纸底，绿色线条从主题主色派生 */
+@layer components {
+  .gourd-auth {
+    --gourd-paper: oklch(0.974 0.012 85);
+    --gourd-line: color-mix(in oklch, var(--primary) 72%, transparent);
+    --gourd-leaf-wash: color-mix(in oklch, var(--primary) 7%, transparent);
+    --gourd-shine: oklch(0.99 0.008 90);
+    --background: var(--gourd-paper);
+  }
+  .dark .gourd-auth {
+    /* 灰色写成色相 150：本项目构建后 oklch(0.18 0 0) 的色相 0 会参与混色，纸色偏红 */
+    --gourd-paper: color-mix(in oklch, var(--primary) 9%, oklch(0.18 0 150));
+    --gourd-line: color-mix(in oklch, var(--primary) 52%, transparent);
+    --gourd-leaf-wash: color-mix(in oklch, var(--primary) 5%, transparent);
+    --gourd-shine: color-mix(in oklch, var(--primary) 40%, oklch(0.92 0.03 90));
+  }
+
+  .gourd-backdrop {
+    pointer-events: none;
+    user-select: none;
+  }
+  /*
+   * 装饰整体浓度。浅色 0.4 时藤叶线条对纸色约 1.5:1、近处葫芦轮廓约 1.7:1，
+   * 比表单文字弱得多；七个葫芦之间的深浅比例不受影响。手机上装饰更小，略浓一点
+   */
+  .gourd-backdrop > svg {
+    opacity: 0.4;
+  }
+  .dark .gourd-backdrop > svg {
+    opacity: 0.45;
+  }
+  @media (width < 40rem) {
+    .gourd-backdrop > svg {
+      opacity: 0.5;
+    }
+    .dark .gourd-backdrop > svg {
+      opacity: 0.55;
+    }
+  }
+
+  /* 宣纸颗粒 */
+  .gourd-grain {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+    opacity: 0.08;
+    mix-blend-mode: multiply;
+  }
+  .dark .gourd-grain {
+    opacity: 0.05;
+    mix-blend-mode: screen;
+  }
+
+  .gourd-line {
+    fill: none;
+    stroke: var(--gourd-line);
+    stroke-width: 1.6;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  .gourd-leaf {
+    fill: var(--gourd-leaf-wash);
+    stroke: var(--gourd-line);
+    stroke-width: 1.4;
+    stroke-linejoin: round;
+  }
+  .gourd-vein {
+    fill: none;
+    stroke: var(--gourd-line);
+    stroke-width: 1;
+    stroke-linecap: round;
+    opacity: 0.7;
+  }
+  /*
+   * 七个葫芦各自的深浅：--gourd-tone 是瓜身、--gourd-ink 是轮廓里主色的比例，
+   * 和纸色混成不透明色，近处的葫芦才能盖住后面的线条
+   */
+  .gourd-fruit {
+    fill: color-mix(
+      in oklch,
+      var(--primary) var(--gourd-tone, 14%),
+      var(--gourd-paper)
+    );
+    stroke: color-mix(
+      in oklch,
+      var(--primary) var(--gourd-ink, 72%),
+      var(--gourd-paper)
+    );
+    stroke-width: 1.4;
+  }
+  .gourd-stem {
+    fill: none;
+    stroke: color-mix(
+      in oklch,
+      var(--primary) var(--gourd-ink, 72%),
+      var(--gourd-paper)
+    );
+    stroke-width: calc(var(--gourd-stem-width, 1.4) * 1px);
+    stroke-linecap: round;
+  }
+  .gourd-hang {
+    opacity: var(--gourd-alpha, 1);
+  }
+  /* 暗色纸底上浅色的远处葫芦会融进底色，把浅的往上抬，深的基本不变 */
+  .dark .gourd-hang {
+    opacity: calc(var(--gourd-alpha, 1) * 0.5 + 0.5);
+  }
+  .dark .gourd-fruit {
+    fill: color-mix(
+      in oklch,
+      var(--primary) calc(var(--gourd-tone, 14%) * 0.8 + 8%),
+      var(--gourd-paper)
+    );
+  }
+  .dark .gourd-fruit,
+  .dark .gourd-stem {
+    stroke: color-mix(
+      in oklch,
+      var(--primary) calc(var(--gourd-ink, 72%) * 0.7 + 30%),
+      var(--gourd-paper)
+    );
+  }
+  .gourd-shine {
+    fill: none;
+    stroke: var(--gourd-shine);
+    stroke-width: 3;
+    stroke-linecap: round;
+  }
+  /* 窄屏上 SVG 缩小到一半左右，线条加粗，看起来仍约 1px */
+  @media (width < 40rem) {
+    .gourd-line {
+      stroke-width: 2.8;
+    }
+    .gourd-leaf,
+    .gourd-fruit {
+      stroke-width: 2.4;
+    }
+    .gourd-vein {
+      stroke-width: 1.8;
+    }
+    .gourd-stem {
+      stroke-width: calc(var(--gourd-stem-width, 1.4) * 1.8px);
+    }
+  }
+
+  /* 动画：基础样式就是最终画面，动画只负责入场和轻微摆动 */
+  @keyframes gourd-draw {
+    from {
+      stroke-dashoffset: 1;
+    }
+  }
+  @keyframes gourd-fade {
+    from {
+      opacity: 0;
+    }
+  }
+  @keyframes gourd-sway {
+    0%,
+    100% {
+      transform: rotate(-1.2deg);
+    }
+    50% {
+      transform: rotate(1.2deg);
+    }
+  }
+  .gourd-draw {
+    stroke-dasharray: 1;
+    animation: gourd-draw 2.4s cubic-bezier(0.55, 0.1, 0.25, 1) both;
+  }
+  .gourd-fade {
+    animation: gourd-fade 1.2s ease-out both;
+  }
+  .gourd-sway {
+    transform-box: fill-box;
+    transform-origin: 50% 0;
+    animation: gourd-sway 9s ease-in-out infinite;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .gourd-backdrop,
+    .gourd-backdrop * {
+      animation: none !important;
+    }
+  }
+}
