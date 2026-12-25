@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use tokio_util::sync::CancellationToken;
 
-use super::token::TOKEN_GROUP;
+use super::token::is_group_forbidden;
 use crate::error::AppError;
 
 /// 一次回答的总时长上限。共享 Client 的 30 秒超时对流式回答太短，这里单独覆盖。
@@ -107,8 +107,7 @@ pub fn classify(status: StatusCode, text: &str) -> ChatFailure {
         (_, "insufficient_user_quota" | "pre_consume_token_quota_failed") => {
             ChatFailure::new(ErrorKind::QuotaInsufficient, or_status("余额不足"))
         }
-        // 分组无权访问或已弃用：这两条消息没有错误码，会按语言翻译，但一定带分组名
-        (StatusCode::FORBIDDEN, _) if message.contains(TOKEN_GROUP) => {
+        (StatusCode::FORBIDDEN, _) if is_group_forbidden(&message) => {
             ChatFailure::new(ErrorKind::GroupUnavailable, "服务器未开放桌面端分组，请联系管理员")
         }
         (StatusCode::TOO_MANY_REQUESTS, _) => ChatFailure::new(ErrorKind::RateLimited, "请求太频繁，请稍后再试"),
@@ -398,7 +397,8 @@ mod tests {
     fn classify_table() {
         let k = |s: u16, t: &str| classify(StatusCode::from_u16(s).unwrap(), t).kind;
         assert_eq!(k(401, ""), ErrorKind::TokenInvalid);
-        assert_eq!(k(403, r#"{"error":{"message":"无权访问 gourdchat 分组","code":""}}"#), ErrorKind::GroupUnavailable);
+        // 令牌跟随用户分组（默认构建）时，带分组名的 403 不再归为桌面端分组未开放
+        assert_eq!(k(403, r#"{"error":{"message":"无权访问 gourdchat 分组","code":""}}"#), ErrorKind::BadRequest);
         assert_eq!(k(403, r#"{"error":{"message":"x","code":"pre_consume_token_quota_failed"}}"#), ErrorKind::QuotaInsufficient);
         assert_eq!(k(429, ""), ErrorKind::RateLimited);
         assert_eq!(k(503, r#"{"error":{"message":"no channel","code":"model_not_found"}}"#), ErrorKind::BadRequest);

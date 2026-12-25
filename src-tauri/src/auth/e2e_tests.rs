@@ -209,7 +209,7 @@ async fn web_find_tokens(client: &Client, origin: &str, web_token: &str, name: &
     body["data"]["items"].as_array().cloned().unwrap_or_default().into_iter().filter(|t| t["name"] == name).collect()
 }
 
-/// M2：设备令牌准备和模型列表。需要先跑 .tools/scripts/e2e_m2_setup.sh（gourdchat 分组 + 测试渠道）。
+/// M2：设备令牌准备和模型列表。需要先跑 .tools/scripts/e2e_m2_setup.sh（测试渠道；令牌跟随用户分组，测试账号的分组里要有这些渠道）。
 #[tokio::test(flavor = "multi_thread")]
 #[ignore]
 async fn e2e_relay_token_and_models() {
@@ -228,7 +228,7 @@ async fn e2e_relay_token_and_models() {
     let name = token::token_name(&device_id);
     let web_token = web_login(&client, &origin).await;
 
-    // 首次准备：服务端新建令牌，分组是 gourdchat，完整 Key 进钥匙串
+    // 首次准备：服务端新建令牌，分组是 TOKEN_GROUP（默认空串，跟随用户分组），完整 Key 进钥匙串
     let first = token::prepare(&client, &state, &device_id).await.unwrap();
     assert_eq!(first.name, name);
     assert!(first.key.starts_with("sk-") && first.key.len() > 20);
@@ -244,7 +244,7 @@ async fn e2e_relay_token_and_models() {
     assert_eq!(again.key, first.key);
     assert_eq!(web_find_tokens(&client, &origin, &web_token, &name).await.len(), 1);
 
-    // 用户在网页上把分组改成 default：下次准备时改回 gourdchat
+    // 用户在网页上把分组改成 default：下次准备时改回 TOKEN_GROUP
     let changed = client
         .put(format!("{origin}/api/token/"))
         .header(AUTHORIZATION, format!("Bearer {web_token}"))
@@ -258,7 +258,7 @@ async fn e2e_relay_token_and_models() {
     token::prepare(&client, &state, &device_id).await.unwrap();
     assert_eq!(web_find_tokens(&client, &origin, &web_token, &name).await[0]["group"], token::TOKEN_GROUP);
 
-    // 模型列表：只列出 gourdchat 分组里渠道的模型，并写进缓存
+    // 模型列表：列出用户分组里渠道的模型，并写进缓存
     let db = Db::open_in_memory().unwrap();
     let models = relay::refresh_models(&client, &state, &db, &device_id).await.unwrap();
     let ids: Vec<_> = models.iter().map(|m| m.id.as_str()).collect();

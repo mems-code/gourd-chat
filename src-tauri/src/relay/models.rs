@@ -4,7 +4,7 @@ use reqwest::header::AUTHORIZATION;
 use reqwest::{Client, StatusCode};
 use serde::{Deserialize, Serialize};
 
-use super::token::TOKEN_GROUP;
+use super::token::is_group_forbidden;
 use crate::error::{AppError, AppResult};
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -38,8 +38,7 @@ pub fn relay_error(status: StatusCode, text: &str) -> AppError {
         .unwrap_or_default();
     match status {
         StatusCode::UNAUTHORIZED => AppError::TokenInvalid("本机令牌已失效".into()),
-        // 分组无权访问或已弃用：这两条消息没有错误码，会按语言翻译，但一定带分组名
-        StatusCode::FORBIDDEN if message.contains(TOKEN_GROUP) => {
+        StatusCode::FORBIDDEN if is_group_forbidden(&message) => {
             AppError::GroupUnavailable("服务器未开放桌面端分组，请联系管理员".into())
         }
         StatusCode::TOO_MANY_REQUESTS => AppError::Api("请求太频繁，请稍后再试".into()),
@@ -74,7 +73,7 @@ mod tests {
     #[test]
     fn classify_errors() {
         let forbidden = r#"{"error":{"message":"无权访问 gourdchat 分组 (request id: x)","type":"new_api_error","code":""}}"#;
-        assert!(matches!(relay_error(StatusCode::FORBIDDEN, forbidden), AppError::GroupUnavailable(_)));
+        assert!(matches!(relay_error(StatusCode::FORBIDDEN, forbidden), AppError::Api(m) if m.contains("gourdchat")));
         let quota = r#"{"error":{"message":"用户额度不足","type":"new_api_error"}}"#;
         assert!(matches!(relay_error(StatusCode::FORBIDDEN, quota), AppError::Api(m) if m == "用户额度不足"));
         assert!(matches!(relay_error(StatusCode::UNAUTHORIZED, ""), AppError::TokenInvalid(_)));

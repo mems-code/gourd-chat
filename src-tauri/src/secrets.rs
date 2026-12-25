@@ -56,6 +56,9 @@ pub struct StoredRelayKey {
     pub token_id: i64,
     pub name: String,
     pub key: String,
+    /// 存 Key 时令牌的分组；旧版本存的没有这个字段
+    #[serde(default)]
+    pub group: Option<String>,
 }
 
 fn relay_entry(origin: &str, user_id: i64) -> AppResult<Entry> {
