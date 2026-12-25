@@ -52,8 +52,8 @@ export function LoginPage() {
   }
 
   const status = server.state === "ready" ? server.status : null;
-  // 服务器地址在构建时用 GOURDCHAT_SERVER 写死，界面上不提供修改；只有没设地址的构建（如本地开发）才显示表单
-  const showServerForm = server.state === "unset";
+  // 服务器地址默认取构建时的 GOURDCHAT_SERVER，平时不显示；没设地址或连不上服务器时才显示地址表单
+  const showServerForm = server.state === "unset" || server.state === "error";
 
   return (
     <div className="gourd-auth relative isolate flex h-full items-center justify-center overflow-auto bg-background p-6">
@@ -65,13 +65,23 @@ export function LoginPage() {
         </div>
 
         {showServerForm ? (
-          <ServerForm
-            initial=""
-            onSaved={() => {
-              setError(null);
-              void loadStatus();
-            }}
-          />
+          <div className="flex flex-col gap-4">
+            {server.state === "error" && (
+              <Notice>
+                无法连接服务器：{server.message}
+                <Button variant="link" size="sm" className="h-auto px-1" onClick={() => void loadStatus()}>
+                  重试
+                </Button>
+              </Notice>
+            )}
+            <ServerForm
+              initial={server.state === "error" ? (server.origin ?? "") : ""}
+              onSaved={() => {
+                setError(null);
+                void loadStatus();
+              }}
+            />
+          </div>
         ) : waiting ? (
           <div className="flex flex-col items-center gap-4 text-center">
             <Loader2 className="size-6 animate-spin text-muted-foreground" />
@@ -92,14 +102,6 @@ export function LoginPage() {
               <Notice>
                 恢复登录失败：{bootError}
                 <Button variant="link" size="sm" className="h-auto px-1" onClick={() => void boot()}>
-                  重试
-                </Button>
-              </Notice>
-            )}
-            {server.state === "error" && (
-              <Notice>
-                无法连接服务器：{server.message}
-                <Button variant="link" size="sm" className="h-auto px-1" onClick={() => void loadStatus()}>
                   重试
                 </Button>
               </Notice>
