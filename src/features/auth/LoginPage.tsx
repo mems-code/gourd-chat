@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { ExternalLink, Loader2, Server } from "lucide-react";
+import { ExternalLink, Loader2 } from "lucide-react";
 import logo from "@/assets/logo.png";
 import { Button } from "@/components/ui/button";
 import { errorMessage, ipc, type ServerStatus } from "@/lib/ipc";
@@ -16,7 +16,6 @@ type ServerState =
 export function LoginPage() {
   const { bootError, boot, signedIn } = useAuth();
   const [server, setServer] = useState<ServerState>({ state: "loading" });
-  const [editingServer, setEditingServer] = useState(false);
   const [waiting, setWaiting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -53,8 +52,8 @@ export function LoginPage() {
   }
 
   const status = server.state === "ready" ? server.status : null;
-  const origin = server.state === "ready" || server.state === "error" ? server.origin : null;
-  const showServerForm = server.state === "unset" || editingServer;
+  // 服务器地址在构建时用 GOURDCHAT_SERVER 写死，界面上不提供修改；只有没设地址的构建（如本地开发）才显示表单
+  const showServerForm = server.state === "unset";
 
   return (
     <div className="gourd-auth relative isolate flex h-full items-center justify-center overflow-auto bg-background p-6">
@@ -67,10 +66,8 @@ export function LoginPage() {
 
         {showServerForm ? (
           <ServerForm
-            initial={origin ?? ""}
-            onCancel={server.state === "unset" ? undefined : () => setEditingServer(false)}
+            initial=""
             onSaved={() => {
-              setEditingServer(false);
               setError(null);
               void loadStatus();
             }}
@@ -99,7 +96,14 @@ export function LoginPage() {
                 </Button>
               </Notice>
             )}
-            {server.state === "error" && <Notice>无法连接服务器：{server.message}</Notice>}
+            {server.state === "error" && (
+              <Notice>
+                无法连接服务器：{server.message}
+                <Button variant="link" size="sm" className="h-auto px-1" onClick={() => void loadStatus()}>
+                  重试
+                </Button>
+              </Notice>
+            )}
             {error && <p className="text-center text-sm text-destructive">{error}</p>}
 
             <Button disabled={!status} onClick={() => void login()}>
@@ -118,20 +122,6 @@ export function LoginPage() {
           </div>
         )}
 
-        {!showServerForm && !waiting && (
-          <div className="mt-8 flex items-center justify-center gap-1 text-xs text-muted-foreground">
-            <Server className="size-3.5" />
-            <span className="max-w-56 truncate">{origin ?? "未设置服务器"}</span>
-            <Button variant="link" size="sm" className="h-auto px-1 text-xs" onClick={() => setEditingServer(true)}>
-              修改
-            </Button>
-            {server.state === "error" && (
-              <Button variant="link" size="sm" className="h-auto px-1 text-xs" onClick={() => void loadStatus()}>
-                重试
-              </Button>
-            )}
-          </div>
-        )}
       </div>
     </div>
   );
